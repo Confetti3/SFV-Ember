@@ -154,10 +154,6 @@ public:
 		// Training select's Hitboxes row shows the lab's Hitboxes switch
 		// (SfvTrainingHost; docs/design/beta10/training.md).
 		view.hitboxesShown = TrainingHitboxesChosen();
-		// Look's Background artwork row: the game's own pictures behind the
-		// shell's pages (SfvBackdrop; docs/design/beta8/backdrop.md).
-		view.offersMenuArtwork = true;
-		view.menuArtworkShown = SfvBackdropShown();
 		// Look's Screen mode row: how the launcher starts the game's window
 		// next time (SfvScreenMode; docs/design/beta9/screen.md).
 		view.offersScreenMode = true;
@@ -170,9 +166,6 @@ public:
 
 	// Training select's Hitboxes row: the lab's switch, saved.
 	bool ShowHitboxes(bool shown) override { return ChooseTrainingHitboxes(shown); }
-
-	// Look's Background artwork row: the backdrop on or off, saved.
-	bool ShowMenuArtwork(bool shown) override { return ShowSfvBackdrop(shown); }
 
 	// Look's Screen mode row: the choice saved for the next start, which
 	// is when the launcher reads it.
@@ -271,12 +264,8 @@ struct Shell {
 	std::shared_ptr<const facade::PresentationSnapshot> frame;
 	sf4e::ui::MenuPads::Taken openRequest;
 	bool started = false, wasShown = false;
-	// The pointer is hidden this frame (BeginFrame): by a room game this copy
-	// fights, as it starts, or by a pad press anywhere Ember draws; the mouse
-	// moving shows it again.
-	sf4e::ui::HiddenPointer fightPointer;
-	sf4e::ui::PadPointer padPointer;
-	bool hideCursor = false;
+	// The pointer over the game, as SF4 Ember's overlay keeps it (KeepPointer).
+	sf4e::ui::OverlayPointer pointer;
 	// At the game's main menu last frame, and entered it with Ember not yet
 	// opened for that visit.
 	bool atMenu = false, menuOpenPending = false;
@@ -504,22 +493,6 @@ void BeginFrame()
 		case input::StartAnswer::None: break;
 		}
 	}
-	// The pointer, as SF4 Ember's overlay keeps it: a room game this copy fights
-	// hides it as it starts (HiddenPointer), a pad press hides it anywhere else
-	// Ember draws (PadPointer, keys never do), and the mouse moving shows it
-	// again. A game this copy only watches keeps it shown and free, so it can
-	// leave for another monitor, and no press hides it there. Ember owns it
-	// while its menu is shown and while it is hidden (the game's own cursor
-	// handling would put the arrow back on every mouse move).
-	const bool watched = snapshot.watchedGame.Active();
-	const bool fought = sf4e::netplay::Fighting(snapshot.session.match) && !snapshot.practiceMatch && !watched;
-	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	const auto at = ImGui::IsMousePosValid(&mouse) ? std::optional<sf4e::ui::MovedPointer::Point>({mouse.x, mouse.y}) : std::nullopt;
-	const bool fightHides = shell.fightPointer.Hidden(fought, at);
-	const bool padHides = shell.padPointer.Hidden(focused && !watched && snapshot.padHeld, at);
-	shell.hideCursor = focused && (fightHides || padHides);
-	if (watched) sf4e::ui::ShowFreeCursor();
-	else sf4e::ui::SetOverlayCursorOwnership((focused && (presentation.Visible() || TrainingControls().Open())) || shell.hideCursor);
 	// The shell navigates by its own rows, not ImGui's spatial navigation.
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
 	// The pad drives Training's lab controls as it drives the shell.
@@ -570,6 +543,36 @@ void DrawOpenHint(const Snapshot& snapshot, const sf4e::ui::OverlayPresentation&
 	sf4e::ui::DrawShortcutHint(sf4e::ui::ShortcutHintAlpha(hint.Left(due, GetTickCount64() / 1000.0)));
 }
 
+// Nothing of Ember's nor the game's pause is over the game
+// (ui::PassiveOverlayShown): its menu, the Training lab's controls, SFV's own
+// pause over Training.
+bool Passive(const sf4e::ui::OverlayPresentation& presentation)
+{
+	return sf4e::ui::PassiveOverlayShown(presentation.Visible(), TrainingControls().Open(), TrainingPaused());
+}
+
+// Render thread, inside the frame, once Ember has drawn: the pointer over the
+// game as SF4 Ember's overlay keeps it (ui::OverlayPointer). A room game this
+// copy fights hides it as it starts, a Practice match's keeps it, and one it
+// only watches leaves it shown and free; Ember takes it while its menu or the
+// lab's controls are shown with the focus.
+void KeepPointer(Shell& shell)
+{
+	using Game = sf4e::ui::PointerFrame::Game;
+	const Snapshot& snapshot = *shell.frame->runtime;
+	sf4e::ui::PointerFrame pointer;
+	switch (FightPlaceOf(*shell.frame)) {
+	case FightPlace::None: pointer.game = Game::None; break;
+	case FightPlace::Watcher: pointer.game = Game::Watched; break;
+	case FightPlace::Fighter: pointer.game = snapshot.practiceMatch ? Game::Table : Game::Fought; break;
+	}
+	pointer.focused = overlay::GameWindowFocused();
+	pointer.passive = Passive(shell.presentation);
+	pointer.padHeld = snapshot.padHeld;
+	pointer.taken = pointer.focused && (shell.presentation.Visible() || TrainingControls().Open());
+	sf4e::ui::KeepOverlayPointer(shell.pointer, pointer);
+}
+
 // Render thread, inside ImGui's frame: the shell shown, or its hidden work.
 overlay::OverlayUi::Shown Draw()
 {
@@ -587,7 +590,6 @@ overlay::OverlayUi::Shown Draw()
 	// frame it did not fill leaves the prompts as they were.
 	if (snapshot.menuController.deviceType >= 0)
 		sf4e::ui::SetMenuGlyphs(snapshot.menuController.deviceType, snapshot.menuController.menu, snapshot.promptBrand);
-	if (shell.hideCursor) ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 	if (presentation.Reopened()) shell.host.Shell().ShowPlay();
 	// Under the shell: the match HUD, or only its notices while the shell is open.
 	const sf4e::ui::MatchStripBox strip = DrawSfvMatchHud(*shell.frame, presentation.Visible());
@@ -604,13 +606,13 @@ overlay::OverlayUi::Shown Draw()
 	// game), so it counts.
 	const bool artwork = sfve::backdrop::Allowed({presentation.Visible(), snapshot.menuContext == input::MenuContext::MainMenu,
 		sf4e::netplay::Fighting(snapshot.session.match), snapshot.watchedGame.Active(), snapshot.replays.playback.playback});
-	BackdropFrame(artwork, shell.host.Shell().Navigation().Screen());
+	BackdropFrame(artwork, snapshot, shell.host.Shell().Navigation().Screen());
 	const double now = ImGui::GetTime();
 	if (presentation.Visible() != shell.wasShown) shell.changedAt = now;
 	const float fade = FadeProgress(now - shell.changedAt);
 	// Fight chat over a room's game (SfvFightChat), which the shell draws shown
-	// or hidden, off the match HUD's strip.
-	const sf4e::ui::FightChatSeat chatSeat = FightChatSeatOf(*shell.frame, presentation.Visible(), strip);
+	// or hidden, off the match HUD's strip, while nothing is over the game.
+	const sf4e::ui::FightChatSeat chatSeat = FightChatSeatOf(*shell.frame, Passive(presentation), strip);
 	if (presentation.Visible()) {
 		const FadeScope scope;
 		const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {}, chatSeat);
@@ -636,6 +638,7 @@ overlay::OverlayUi::Shown Draw()
 		mod::Log("shell: %s (%s), room %s, match %s", shell.wasShown ? "shown" : "hidden", presentation.Why(),
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
+	KeepPointer(shell);
 	PublishStatus(shell);
 	// The keys and the mouse are Ember's while its shell is shown, while
 	// Training's lab controls are open and while a fight's message box is, as

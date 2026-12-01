@@ -1,5 +1,6 @@
 #include "ember/SfvBackdrop.hxx"
 
+#include "ember/EmberHost.hxx"
 #include "ember/SfvBackdropRules.hxx"
 #include "ember/SfvSettingsFile.hxx"
 #include "ember/SfvTextures.hxx"
@@ -14,6 +15,7 @@
 
 #include "netplay/SettingsStore.hxx"
 #include "platform/Utf8.hxx"
+#include "sf4e/sf4e__NetplayFacade.hxx"
 #include "ui/GameMenu.hxx"
 #include "ui/Theme.hxx"
 
@@ -52,30 +54,51 @@ double Seconds()
 	return (double)GetTickCount64() / 1000.0;
 }
 
-// --- The player's choice (interface.json) ---
+namespace facade = sf4e::NetplayFacade;
 
-constexpr const wchar_t* kChoiceFile = L"interface.json";
-constexpr const char* kChoiceKey = "backgroundArtwork";
+// --- The player's choice ---
+
+// The player's Background artwork (PlayerPreferences::menuArtwork), as the
+// shell's frame last read it from the runtime's snapshot.
+std::atomic<bool> s_enabled{true};
+
+// SFV Ember 0.1.5 and before kept the row's choice itself, as interface.json's
+// "backgroundArtwork". Read once at start; a player who had turned it off has
+// that carried into the shared preference the first time the runtime takes a
+// save of the player's settings (canEditPreferences, as Settings' rows wait
+// for), and the old choice leaves the file then.
+constexpr const wchar_t* kOldChoiceFile = L"interface.json";
+constexpr const char* kOldChoiceKey = "backgroundArtwork";
+std::optional<bool> s_oldChoice; // render thread, after the install
 
 std::filesystem::path Folder()
 {
 	return std::filesystem::path(sf4e::netplay::SettingsStore::DefaultDirectory());
 }
 
-std::mutex s_choiceMutex;
-bool s_choiceLoaded = false;
-std::atomic<bool> s_enabled{true};
-
-void LoadChoiceLocked()
+std::optional<bool> ReadOldChoice()
 {
-	if (s_choiceLoaded) return;
-	s_choiceLoaded = true;
 	std::string problem;
-	const nlohmann::json choices = ReadSettingsFile(Folder(), kChoiceFile, problem);
-	if (!problem.empty()) mod::Log("backdrop: %s; the next save writes a new one", problem.c_str());
-	const auto saved = choices.find(kChoiceKey);
-	s_enabled = saved == choices.end() || !saved->is_boolean() || saved->get<bool>();
-	mod::Log("backdrop: background artwork %s (interface.json)", s_enabled ? "on" : "off");
+	const nlohmann::json choices = ReadSettingsFile(Folder(), kOldChoiceFile, problem);
+	const auto saved = choices.find(kOldChoiceKey);
+	if (saved == choices.end() || !saved->is_boolean()) return std::nullopt;
+	return saved->get<bool>();
+}
+
+// Render thread, each frame until it is done.
+void CarryOldChoice(const facade::RuntimeSnapshot& snapshot)
+{
+	if (!s_oldChoice || !snapshot.canEditPreferences) return;
+	if (!*s_oldChoice) {
+		sf4e::commands::SavePreferences save{snapshot.session.generation, snapshot.preferences};
+		save.preferences.menuArtwork = false;
+		if (!facade::SubmitRuntimeCommand(std::move(save))) return; // the queue is full: the next frame asks again
+		mod::Log("backdrop: background artwork off, carried from interface.json into the player's settings");
+	}
+	s_oldChoice.reset();
+	std::string error;
+	if (!UpdateSettingsFile(Folder(), kOldChoiceFile, [](nlohmann::json& choices) { choices.erase(kOldChoiceKey); }, error))
+		mod::Log("backdrop: interface.json keeps its old choice (%s)", error.c_str());
 }
 
 // --- The pictures ---
@@ -640,8 +663,13 @@ std::string Command(const std::string& args)
 		s_cycle.Step();
 		return "ok next " + PathOf(s_cycle.Next());
 	}
+	// The player's setting, saved as Settings saves it.
 	if (args == "on" || args == "off") {
-		return ShowSfvBackdrop(args == "on") ? "ok " + args : "error the choice could not be saved";
+		if (!EmberRuntimeRunning()) return "error Ember's runtime is not running";
+		const auto snapshot = facade::GetRuntimeSnapshotShared();
+		sf4e::commands::SavePreferences save{snapshot->session.generation, snapshot->preferences};
+		save.preferences.menuArtwork = args == "on";
+		return facade::SubmitRuntimeCommand(std::move(save)) ? "ok " + args : "error the runtime took no command (queue full)";
 	}
 	if (args.rfind("report", 0) == 0) return StartReport(args.size() > 6 ? args.substr(7) : std::string());
 	return "error usage: backdrop step | on | off | report [sheets|plain] <folder>";
@@ -672,31 +700,12 @@ std::string StatusJson()
 
 } // namespace
 
-bool SfvBackdropShown()
+void BackdropFrame(bool allowed, const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, const std::string& screen)
 {
-	std::lock_guard lock(s_choiceMutex);
-	LoadChoiceLocked();
-	return s_enabled;
-}
-
-bool ShowSfvBackdrop(bool shown)
-{
-	std::lock_guard lock(s_choiceMutex);
-	LoadChoiceLocked();
-	// The file's other choices stay as they are.
-	std::string error;
-	if (!UpdateSettingsFile(Folder(), kChoiceFile, [shown](nlohmann::json& choices) { choices[kChoiceKey] = shown; }, error)) {
-		mod::Log("backdrop: the choice could not be saved (%s); it stays %s", error.c_str(), s_enabled ? "on" : "off");
-		return false;
-	}
-	// The render thread lets the pictures go at its next frame (SettleLocked).
-	s_enabled = shown;
-	mod::Log("backdrop: background artwork %s, saved", shown ? "on" : "off");
-	return true;
-}
-
-void BackdropFrame(bool allowed, const std::string& screen)
-{
+	CarryOldChoice(snapshot);
+	// Turned off, the pictures are let go below (SettleLocked).
+	if (snapshot.preferences.menuArtwork != s_enabled.exchange(snapshot.preferences.menuArtwork))
+		mod::Log("backdrop: background artwork %s", snapshot.preferences.menuArtwork ? "on" : "off");
 	{
 		std::lock_guard lock(s_mutex);
 		s_watch.Presented(++s_presented, Seconds());
@@ -715,7 +724,7 @@ void BackdropFrame(bool allowed, const std::string& screen)
 
 void InstallSfvBackdrop()
 {
-	SfvBackdropShown(); // read the choice once, at start
+	s_oldChoice = ReadOldChoice();
 	{
 		std::lock_guard lock(s_mutex);
 		s_paths = backdrop::UsedPaths(backdrop::EmbeddedArtSet());

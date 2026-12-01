@@ -1,13 +1,10 @@
 #include "ember/SfvFightChat.hxx"
 
 #include "ember/EmberHost.hxx"
-#include "ember/SfvTraining.hxx"
-#include "ember/SfvTrainingHost.hxx"
 #include "overlay/Overlay.hxx"
 
 #include "sf4e/sf4e__FightChat.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
-#include "ui/OverlayPresentation.hxx"
 
 namespace sfve::adapter {
 
@@ -16,9 +13,7 @@ namespace {
 namespace facade = sf4e::NetplayFacade;
 using Hold = mod::input::FightInputHold;
 
-// Where this copy is in a room's game, as a frame of the runtime's
-// presentation shows it.
-enum class FightPlace { None, Fighter, Watcher };
+} // namespace
 
 FightPlace FightPlaceOf(const facade::PresentationSnapshot& frame)
 {
@@ -29,40 +24,27 @@ FightPlace FightPlaceOf(const facade::PresentationSnapshot& frame)
 	return watching ? FightPlace::Watcher : FightPlace::None;
 }
 
-} // namespace
-
-sf4e::ui::FightChatSeat FightChatSeatOf(const facade::PresentationSnapshot& frame, bool shellShown,
-	const sf4e::ui::MatchStripBox& strip)
+sf4e::ui::FightChatSeat FightChatSeatOf(const facade::PresentationSnapshot& frame, bool clear, const sf4e::ui::MatchStripBox& strip)
 {
 	const FightPlace place = FightPlaceOf(frame);
 	sf4e::ui::FightChatSeat seat;
 	seat.fighting = place != FightPlace::None;
 	seat.fighter = place == FightPlace::Fighter;
-	seat.clear = sf4e::ui::PassiveOverlayShown(shellShown, TrainingControls().Open(), TrainingPaused());
+	seat.clear = clear;
 	seat.focused = overlay::GameWindowFocused();
 	seat.open = sf4e::overlay::FightChat().Box().Open();
 	seat.strip = strip;
 	return seat;
 }
 
-Hold FightChatPad::Update(sf4e::input::FightChatInput& chat, bool live, bool captured, std::uint32_t buttons)
+Hold FightInputHoldOf(bool captured, const sf4e::input::QuickChatSample& chord)
 {
-	chat.SetQuickLinesLive(live);
-	const sf4e::input::QuickChatSample sample = chord_.Update(live && !captured, buttons);
-	for (int slot = 0; slot < sf4e::quickchat::Slots; ++slot) {
-		if (sample.slots & (1u << slot)) chat.PostQuickLine(slot);
-	}
-	// The fighter stands still while Ember holds the game's input, the message
-	// box's typing as its menu over a Practice match (MenuPads); the chord's
-	// own (sample.native) is only ever its directions and Back, and Back is no
-	// bit of SFV's fight input.
 	if (captured) return Hold::All;
-	return sample.native ? Hold::Directions : Hold::None;
+	return chord.native ? Hold::Directions : Hold::None;
 }
 
 void UpdateFightChatPad(bool captured)
 {
-	static FightChatPad pad;
 	bool live = false;
 	unsigned directions = 0, buttons = 0;
 	if (EmberRuntimeRunning()) {
@@ -78,7 +60,8 @@ void UpdateFightChatPad(bool captured)
 			ember::game::Game().input.ReadController(device.type, device.index, directions, &buttons);
 		}
 	}
-	mod::input::HoldFightInput(pad.Update(sf4e::overlay::FightChat(), live, captured, directions | buttons));
+	const sf4e::input::QuickChatSample chord = sf4e::overlay::FightChat().SamplePad(live, captured, directions | buttons);
+	mod::input::HoldFightInput(FightInputHoldOf(captured, chord));
 }
 
 } // namespace sfve::adapter

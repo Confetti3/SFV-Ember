@@ -24,12 +24,13 @@
 //   where the shell allows it this frame (BackdropFrame), on the render
 //   thread. Where nothing has loaded yet, or the setting is off, the shell's
 //   own plain ground shows, as before.
-// - The setting: Settings > Interface > Look's Background artwork (the
-//   library's ShellView::offersMenuArtwork), on unless the player turned it
-//   off, saved as interface.json's "backgroundArtwork" in SFV Ember's
-//   settings folder.
+// - The setting: Settings > Interface > Look's Background artwork, the
+//   player's saved preference as every game's (PlayerPreferences::menuArtwork),
+//   on unless the player turned it off. A choice SFV Ember saved itself before
+//   (interface.json's "backgroundArtwork") is carried into it once.
 // - The pipe (development builds): `backdrop step` fades to the next picture
-//   as soon as it has loaded, `backdrop on|off` sets the setting, and
+//   as soon as it has loaded, `backdrop on|off` saves the setting as Settings
+//   does, and
 //   `backdrop report [sheets|plain] <folder>` tries every path of the art
 //   set (used or not) and writes backdrop-report.tsv there (path, loaded or
 //   why not, width, height, format, load time), with `sheets` also small
@@ -38,6 +39,8 @@
 //   tiles of 128x72 each). Nothing the report reads is kept. Status field
 //   "backdrop": "drawn" is drawn in the frame just presented, "hasPicture"
 //   a picture ready to show, "loads" the loads started this session.
+
+#include "sf4e/sf4e__NetplayFacade.hxx"
 
 #include <string>
 
@@ -49,16 +52,10 @@ void InstallSfvBackdrop();
 
 // Render thread, every frame, before the shell draws: whether the backdrop
 // may show now (backdrop::Allowed: the shell shown over the game's main menu,
-// with no game being played, watched or replayed), and the shell's screen, whose kind of page sets
-// the scrim. Lets go of what is no longer shown, before anything is drawn.
-void BackdropFrame(bool allowed, const std::string& screen);
-
-// The player's choice, read from interface.json the first time it is asked.
-// Any thread.
-bool SfvBackdropShown();
-// Look's Background artwork row: turns the backdrop on or off and saves the
-// choice. False, the choice unchanged, when it could not be saved. Turned
-// off, its pictures are let go at the next frame.
-bool ShowSfvBackdrop(bool shown);
+// with no game being played, watched or replayed), the runtime's snapshot,
+// whose preferences say whether the player wants it (turned off, its pictures
+// are let go), and the shell's screen, whose kind of page sets the scrim.
+// Lets go of what is no longer shown, before anything is drawn.
+void BackdropFrame(bool allowed, const sf4e::NetplayFacade::RuntimeSnapshot& snapshot, const std::string& screen);
 
 } // namespace sfve::adapter

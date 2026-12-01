@@ -46,10 +46,11 @@ picture.
   4:3) the full height and a centred band of the width; on a wider one (21:9) the full width and a
   band of the height placed 40% down the excess (faces sit high in these illustrations).
 - **The setting.** Settings > Interface > Look > Background artwork, On by default, Off is the
-  plain ground exactly as before. Saved as `"backgroundArtwork"` in `interface.json` in SFV Ember's
-  settings folder (`%APPDATA%\SFVEmber`), as the hitbox viewer keeps its choice in `training.json`:
-  it is SFV's choice, not one of the library's `PlayerPreferences`, so SF4's saved settings never
-  see it. Turned off, both pictures are let go at the next frame.
+  plain ground exactly as before. It is the library's saved preference
+  (`PlayerPreferences::menuArtwork`), which SF4's menu backdrop reads too, and the shell's frame
+  hands it in each frame (`BackdropFrame`); before, SFV kept it as `"backgroundArtwork"` in
+  `interface.json`, and an Off saved there is carried into the preference once. Turned off, both
+  pictures are let go at the next frame.
 
 ## The art (`data/menu-art.json`)
 
