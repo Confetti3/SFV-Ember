@@ -77,10 +77,11 @@ TEST_CASE("the game offers watching, replays and Training, and answers as no bat
 	CHECK_FALSE(features.padLayer);
 	CHECK_FALSE(features.keyboard);
 	CHECK_FALSE(features.challengerCall);
-	CHECK_FALSE(features.music);
 	CHECK_FALSE(features.characterPictures);
 	CHECK(features.shortcutHint);
-	// No music player; no steam_api64.dll in a test, so no Steam ticket.
+	// No music player (no Settings row, Home shortcut or lab page, and NoMusic);
+	// no steam_api64.dll in a test, so no Steam ticket.
+	CHECK_FALSE(game.caps.music);
 	CHECK_FALSE(game.music.Read().menuWorks);
 	CHECK(game.services.SteamSessionTicket().empty());
 	CHECK(game.state.Language().empty());
