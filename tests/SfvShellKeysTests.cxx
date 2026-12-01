@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/SfvShell.hxx"
+#include "sf4e/sf4e__GameAdapter.hxx"
 
 #include <windows.h>
 
@@ -13,6 +14,14 @@
 
 using sfve::adapter::KeepsKeyFromGame;
 using sfve::adapter::KeyboardHolders;
+
+namespace {
+// What SFV's replay player offers, from its capabilities as the shell reads them.
+sf4e::replaytransport::Offer SfvOffer()
+{
+	return ember::game::ReplayOffer(ember::game::Game().caps);
+}
+} // namespace
 
 TEST_CASE("the game has every key while nothing of Ember's holds the keyboard")
 {
@@ -43,6 +52,7 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 {
 	KeyboardHolders playback;
 	playback.playback = true;
+	playback.offer = SfvOffer();
 	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F2), unsigned(VK_F3), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7),
 		     unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
 		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
@@ -53,7 +63,7 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
 		CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYUP, key));
 	}
-	// Any other key is the game's.
+	// Any other key is the game's, the meter's F5 among them: SFV offers no meter over a replay.
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_F5));
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_RETURN));
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_SYSKEYDOWN, VK_F4));
@@ -65,7 +75,8 @@ TEST_CASE("while a fighter of the replay is taken, its controls stay Ember's and
 {
 	KeyboardHolders taken;
 	taken.playback = true;
-	taken.takeover = true;
+	taken.taken = true;
+	taken.offer = SfvOffer();
 	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7), unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
 		CHECK(KeepsKeyFromGame(taken, WM_KEYDOWN, key));
 		CHECK(KeepsKeyFromGame(taken, WM_KEYUP, key));

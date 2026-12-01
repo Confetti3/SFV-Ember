@@ -34,6 +34,8 @@
 //
 // Status field "shell": shown or not, why, the shell's screen and focused row.
 
+#include "common/ReplayTransport.hxx"
+
 namespace sfve::adapter {
 
 // Plugs the shell into the overlay and registers its status. Once, from
@@ -47,18 +49,18 @@ bool ShellTakesPads();
 // Who keeps the keyboard from the game while the shell is hidden.
 struct KeyboardHolders {
 	bool playback = false;   // a replay plays: its controls are Ember's
-	bool takeover = false;   // ...and a player has a fighter of it (PlaybackTakenOver): the seeks' keys are the fight's
+	bool taken = false;      // ...and a player has a fighter of it (PlaybackTakenOver): the seeks' keys are the fight's
+	sf4e::replaytransport::Offer offer; // what SFV's replay player offers (ember::game::ReplayOffer)
 	bool menuLocked = false; // SFV's own main menu while a room is joined (input::NativeMenuLockFor)
 };
 
 // Whether a key message (WM_KEYDOWN, WM_KEYUP) is kept from the game, as the
-// pads are: a replay's controls (F1 to F4, the takeover's F6 to F8 and Esc),
-// pressed and released, while it plays, and the seeks' key presses but while
-// a fighter of it is taken (their releases reach the game, so a key held for
-// the fighter as the takeover ends is let go there); and every key press at a
-// locked main menu, so a keyboard player can no more start SFV's own modes
-// from a room than a pad player can. A release there still reaches the game:
-// its key went down for it.
+// pads are: a replay's controls while it plays, as the library keeps them
+// (replaytransport::KeepsKey: what the player offers, pressed and released,
+// and the seeks' key presses but while a fighter of it is taken); and every
+// key press at a locked main menu, so a keyboard player can no more start
+// SFV's own modes from a room than a pad player can. A release there still
+// reaches the game: its key went down for it.
 bool KeepsKeyFromGame(const KeyboardHolders& holders, unsigned message, unsigned key);
 
 } // namespace sfve::adapter

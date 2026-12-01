@@ -517,6 +517,13 @@ Capabilities SfvCapabilities()
 	Capabilities caps;
 	caps.spectators = true;
 	caps.replays = true;
+	// What a replay's playback offers beyond the transport (SfvPlayback): the
+	// seeks (docs/design/beta10/replay-seek.md), replay takeover, and Stop
+	// watching on View and Esc, as SFV has no pause menu of its own over a
+	// replay's battle. No frame meter over it yet (replayMeter).
+	caps.replaySeek = true;
+	caps.replayTakeover = true;
+	caps.replayStop = true;
 	caps.training = true;
 	// A private room's host may allow tiny fighters (TinyFighters, EMBER_LIBRARY.md section 59).
 	caps.tinyFighters = true;

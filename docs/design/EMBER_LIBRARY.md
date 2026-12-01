@@ -3079,23 +3079,25 @@ rules and the player's choices are the library's (`docs/design/FIGHT_CHAT.md` th
 (`src/ember/SfvFightChat`, `SfvShell`).
 
 - **The seat** (`FightChatSeatOf`, render thread): a room's game this copy fights (the presentation's local fighter)
-  or watches (a session, and the runtime's watched game); not P1's session kept for its watchers after a game, nor a
-  replay's playback, which puts no battle in play for the runtime. Clear while neither Ember's menu, the Training
-  lab's controls nor the game's pause is over it; the strip is the panel the match HUD drew (`DrawSfvMatchHud`).
-  The frame takes the quick lines once and hands both to `ShellHost::Draw` or `Background`.
+  or watches (a session, and the runtime's watched game: `FightPlaceOf`, which the pointer over the game reads too);
+  not P1's session kept for its watchers after a game, nor a replay's playback, which puts no battle in play for the
+  runtime. Clear while nothing is over it (`ui::PassiveOverlayShown`: Ember's menu, the Training lab's controls, the
+  game's pause), as the shell says; the strip is the panel the match HUD drew (`DrawSfvMatchHud`). The frame takes
+  the quick lines once and hands both to `ShellHost::Draw` or `Background`.
 - **The keys** (`TakesMessage`, before ImGui and the game): the library's `FightChatInput::TakeKey`, while the window
   has the focus and nothing of Ember's holds the game's input. F1 to F4 are live only in a fight this copy plays, so a
   replay's F1 to F4 never meet them. The box goes with the focus, and with the overlay's swap chain
   (`OverlayUi::detached`), as SF4's goes with a display reset.
 - **The capture**: an open box is one of Ember's three owners of the game's input (`input::CapturesInput`, with its
   menu and the lab's controls), so the overlay gives the keys and the mouse to ImGui (`Shown.shown`).
-- **The pad** (`UpdateFightChatPad`, game thread, once a game frame before the battle's): the library's
-  `QuickChatChord` on the gameplay pad as the runtime reads it (`SfvInput::ReadController`: the D-pad or the left
-  stick, and the buttons), live in a fight this copy plays with the player's quick lines on, as this frame's snapshot
-  has them. It reads the pad's last read rather than running in `TakesPad`, which sees no read once a pad is
-  unplugged: a Back held then would hold the directions for good.
-- **The fighter stands still** (`mod/FightInputHold.hxx`): the pad's step also says what the fight's input gives up,
-  and `NetplayMode::LocalInput` clears it from the player's input before it is shared: all of it while Ember holds the
+- **The pad** (`UpdateFightChatPad`, game thread, once a game frame before the battle's): the library's pad update,
+  `FightChatInput::SamplePad`, which SF4's pad runs too and which owns the chord (`QuickChatChord`), on the gameplay
+  pad as the runtime reads it (`SfvInput::ReadController`: the D-pad or the left stick, and the buttons), live in a
+  fight this copy plays with the player's quick lines on, as this frame's snapshot has them. It reads the pad's last
+  read rather than running in `TakesPad`, which sees no read once a pad is unplugged: a Back held then would hold
+  the directions for good.
+- **The fighter stands still** (`mod/FightInputHold.hxx`): from the pad's sample SFV says what the fight's input gives
+  up (`FightInputHoldOf`), and `NetplayMode::LocalInput` clears it from the player's input before it is shared: all of it while Ember holds the
   game's input (the box open; also its menu over a Practice match, as the library's `MenuPads` describes), and the
   directions (`kUp`, `kDown`, `kLeft`, `kRight`) while the chord's Back is held. SFV's pad filter can only hide a whole
   pad, and the keyboard plays through the game's pad 0 too, so the input word is where both are kept; Back (View) is
@@ -3104,7 +3106,8 @@ rules and the player's choices are the library's (`docs/design/FIGHT_CHAT.md` th
 - **Chat in matches Off** (1.7.1): no key in effect and no quick lines (`FightChatPreferences::KeyInEffect`,
   `QuickLinesOn`), so nothing shows, Enter and F1 to F4 are the game's, and Back with a direction is not held.
 
-Tests: `tests/SfvFightChatTests.cxx` (the holds' bits, the chord's lines and holds, the F keys following it, the seat).
+Tests: `tests/SfvFightChatTests.cxx` (the holds' bits, the hold the pad's sample gives, the seat); the pad update's
+own in the library (`quick_chat_pad_test`).
 A game run would still have to show the feed's place against SFV's HUD (the library places it under SF4's life bar,
 at 26.5 % of the height), typing in the box with the fighter standing still on both copies, and a quick line from the
 pad reaching the room.

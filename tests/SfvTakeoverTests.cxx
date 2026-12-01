@@ -256,15 +256,18 @@ TEST_CASE("the strip shows no seeks while a fighter is taken, and the loop is ba
 	REQUIRE(taken < 340);
 	play.Send(rt::Command::TakeoverPrimary);
 	play.Turn(kForward);
-	CHECK_FALSE(play.View().seek.offered);
-	CHECK(play.View().seek.loop == rt::LoopPhase::Off);
+	// The seeks stand down while a fighter is taken (the library's strip reads
+	// the takeover's phase), and the loop's marks wait for the replay.
+	CHECK(play.View().offer.seek);
+	CHECK(play.View().takeover != sf4e::takeover::Phase::Off);
+	CHECK(play.View().seek.loop == rt::LoopPhase::Looping);
 	// The takeover plays on past the loop's B: nothing goes back to A.
 	for (int i = 0; i < 60; i++) REQUIRE(TakenInputs(play.Turn(kForward)));
 	CHECK(play.session.Frame() == taken + 61);
 	play.Send(rt::Command::TakeoverSecondary);
 	play.Turn();
 	CHECK(play.session.Frame() == taken);
-	CHECK(play.View().seek.offered);
+	CHECK(play.View().takeover == sf4e::takeover::Phase::Off);
 	CHECK(play.View().seek.loop == rt::LoopPhase::Looping);
 }
 

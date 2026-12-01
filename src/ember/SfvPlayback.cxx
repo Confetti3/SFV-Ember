@@ -8,6 +8,7 @@
 
 #include "common/PadKind.hxx"
 #include "core/PlaybackSpan.hxx"
+#include "sf4e/sf4e__GameAdapter.hxx"
 
 #include <nlohmann/json.hpp>
 
@@ -327,11 +328,10 @@ void ShowTurn(State& p, int position)
 	p.view.seek.position = (uint32_t)position;
 	p.view.seek.floor = p.seekable ? (uint32_t)p.bounds.floor : 0;
 	p.view.seek.last = p.seekable ? (uint32_t)p.bounds.last : 0;
-	p.seek.Show(p.view.seek);
 	// While a player has a fighter the seeks stand down: the strip shows no
-	// timeline, and no loop keeps it up (the marks wait for the replay).
-	p.view.seek.offered = !p.takeover.Taken();
-	if (p.takeover.Taken()) p.view.seek.loop = rt::LoopPhase::Off;
+	// timeline, and no loop keeps it up (the library's strip and feed read the
+	// takeover's phase), and the marks wait for the replay.
+	p.seek.Show(p.view.seek);
 }
 
 void LogDifference(State& p, int frame, uint64_t hash, uint64_t recorded)
@@ -409,10 +409,10 @@ void TickPad(int deviceType, int deviceIndex)
 	if (seen.rightTrigger) physical |= sf4e::input::xinput::RT;
 	const rt::PadMode mode = rt::PadModeOf(false, p.takeover.GetPhase());
 	rt::Command commands[rt::kMostPadCommands];
-	const int count = p.pad.Sample(physical, GetTickCount64() / 1000.0, mode, commands);
+	const int count = p.pad.Sample(physical, GetTickCount64() / 1000.0, mode, p.view.offer, commands);
 	for (int i = 0; i < count; i++) s_commands.Submit(commands[i], rt::Device::Pad, s_session);
 	const bool view = (physical & sf4e::input::xinput::View) != 0;
-	if (view && !p.viewHeld && mode == rt::PadMode::Transport) SubmitPlaybackStop(s_session);
+	if (p.view.offer.stop && view && !p.viewHeld && mode == rt::PadMode::Transport) SubmitPlaybackStop(s_session);
 	p.viewHeld = view;
 }
 
@@ -468,14 +468,14 @@ std::shared_ptr<const replay::Replay> TakeArmedReplay()
 	s_running = true;
 	p.transport.Reset();
 	p.pad.Reset();
-	p.pad.Offer(true);
 	p.book.Start(p.playing);
 	p.seek.Reset();
 	EndTakeover(p);
 	p.view = rt::View{};
 	p.view.session = ++s_session;
 	p.view.playback = p.view.armed = true;
-	p.view.seek.offered = true;
+	// What SFV's replay player offers (its Capabilities): the seeks, takeover and Stop watching.
+	p.view.offer = ember::game::ReplayOffer(ember::game::Game().caps);
 	p.view.seek.total = (uint32_t)p.playing->frames.size();
 	s_commands.Clear();
 	return p.playing;
