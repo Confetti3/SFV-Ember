@@ -319,21 +319,22 @@ bool NetplayMode::GamePauseAllowed() const
 	return !(room_.Active() || (session_ && session_->Live()));
 }
 
-void NetplayMode::WatchFrames(SfvAdapter& adapter)
+void NetplayMode::WatchFrames(SfvAdapter& adapter, const FrameInputs* taken)
 {
-	const bool advanced = WatchFrame(adapter);
+	const bool advanced = WatchFrame(adapter, taken);
 	if (replay_) dev_.DumpIfRequested(session_.get(), config_.instance); // "dump <frame>" during a playback
 	if (!advanced) return;
 	// The backlog after this update's own frame, as SF4's CatchUpSpectator
 	// reads it; each extra frame goes through the same decisions, so a frame
-	// the fighters held is held here too.
+	// the fighters held is held here too. A replay has no stream behind it,
+	// and no backlog.
 	const int extra = sf4e::SpectatorCatchUp::ExtraFrames(session_->WatchedBacklog());
 	for (int played = 0; played < extra && !netplay::LeaveWanted(phase_) && session_->Live(); played++) {
 		if (!WatchFrame(adapter)) return;
 	}
 }
 
-bool NetplayMode::WatchFrame(SfvAdapter& adapter)
+bool NetplayMode::WatchFrame(SfvAdapter& adapter, const FrameInputs* taken)
 {
 	if (dev_.Frozen(*session_)) {
 		session_->Poll();
@@ -373,31 +374,34 @@ bool NetplayMode::WatchFrame(SfvAdapter& adapter)
 	}
 	NoteFightStart(adapter, session_->Frame());
 	adapter.NoteUpdateDue();
-	// The state at the start of a fight frame, when a seek back may need it.
-	if (replay_) seeker_.Before(*session_, replay_->frames);
-	last_ = session_->Step(0);
+	// The state at the start of a fight frame of the recording, when a seek
+	// back may need it; a takeover's states are not the recording's.
+	if (replay_ && !taken) seeker_.Before(*session_, replay_->frames);
+	// Whether the frame reads the players' inputs, for the playback's clock: a
+	// replay's frame plays as the recording has it, or the session fails.
+	const bool fight = adapter.InputsMatter();
+	last_ = taken ? session_->StepTaken(*taken) : session_->Step(0);
 	scenes_.Skip(adapter, session_->Frame() - 1);
 	const bool advanced = last_ == RollbackSession::StepResult::Advanced;
-	if (advanced && replay_) {
-		const int played = session_->Frame() - 1;
-		adapter::NotePlaybackFrame(played, played >= 0 && replay_->frames[(size_t)played].Fight(), room_.GamesInPlace());
-	}
+	if (advanced && replay_) adapter::NotePlaybackFrame(session_->Frame() - 1, fight, room_.GamesInPlace());
 	return advanced;
 }
 
 void NetplayMode::PlayReplay(SfvAdapter& adapter)
 {
-	// A lagged or rollback-checked playback (a test's) plays its own rollbacks: it never seeks.
+	// A lagged or rollback-checked playback (a test's) plays its own rollbacks: it never seeks, nor is taken over.
 	const bool diagnostics = config_.replayLag > 0 || config_.replayCheck > 0;
-	const adapter::PlaybackTurn turn = adapter::PlaybackTurnFor(seeker_.Ground(*session_, replay_->frames, diagnostics));
-	if (turn.restoreBefore >= 0) {
-		const int restored = seeker_.Restore(*session_, turn.restoreBefore);
-		adapter::NotePlaybackRestored(restored);
-		if (restored < 0) return;
-	}
-	if (turn.goal < 0) {
-		if (turn.frames) WatchFrames(adapter);
-		return;
+	// What a takeover sees of the game before this frame: whether it reads the inputs, the player's pad
+	// after their button layout (pad 0, whichever side is taken) and where each fighter stands.
+	const PlaybackTakeover::Sight sight{adapter.InputsMatter(), adapter.Sampled(0), {adapter.StageX(0), adapter.StageX(1)}};
+	const adapter::PlaybackTurn turn =
+		adapter::PlaybackTurnFor(*session_, seeker_, seeker_.Ground(*session_, replay_->frames, diagnostics), sight);
+	using Play = adapter::PlaybackTurn::Play;
+	switch (turn.play) {
+	case Play::Hold: return;
+	case Play::Recording: return WatchFrames(adapter);
+	case Play::Taken: return WatchFrames(adapter, &turn.inputs);
+	case Play::Seek: break;
 	}
 	for (unsigned played = 0; played < sf4e::replaytransport::kMostSeekFrames && session_->Frame() < turn.goal &&
 		!netplay::LeaveWanted(phase_) && session_->Live(); played++) {

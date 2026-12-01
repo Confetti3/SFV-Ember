@@ -56,8 +56,9 @@
 //   answers of them (HashAt, SavedState, CheckpointState, ...).
 // * RollbackSessionWatchers.cxx: a watching copy's frames (StepWatched, a
 //   replay's included), P1's watchers and the session kept for them.
-// * RollbackSessionReplay.cxx: a replay's frames, a lagged replay's
-//   checkpoints and the replay check's log; RestoreReplay is ReplaySeeker.cxx's.
+// * RollbackSessionReplay.cxx: a replay's frames (a taken one's included), a
+//   lagged replay's checkpoints and the replay check's log; RestoreReplay is
+//   ReplaySeeker.cxx's.
 // RollbackSessionScopes.hxx holds the two scoped helpers the files that make
 // GGPO calls share (ActiveScope, ConfirmedOnReturn).
 
@@ -234,6 +235,14 @@ public:
 	// Step ends the hold. A watcher's held frame is the next frame P1
 	// streamed, with the fighters' inputs; it sends nothing.
 	StepResult StepHeld(PackedInput localInput, const std::function<void(const FrameInputs&)>& onInputs);
+	// A replay's next frame (Config::replay) played with `inputs` in place of
+	// the recording's: a player has taken a fighter over (core/
+	// PlaybackTakeover.hxx), so the battle is no longer the recorded one, and
+	// neither the frame's kind nor the recording's end is checked. Otherwise
+	// as Step: the frame given (GivenInputs), reported and hashed. NoSession
+	// for a session that plays no plain replay (a lagged or rollback-checked
+	// one plays its recording's own inputs).
+	StepResult StepTaken(const FrameInputs& inputs);
 	// The frames StepHeld played since the hold began (0 when not holding).
 	int HeldFrames() const { return holding_ ? frame_ - heldFrom_ : 0; }
 	// Only pumps the network (a frame the host holds back still has to
@@ -432,8 +441,10 @@ private:
 	void Event(const GGPOEvent& info);
 
 	// A watcher's frame: the next one P1 streamed, run (or, `onHeld`, held
-	// with its inputs), and its state hashed as the fighters hash theirs.
-	StepResult StepWatched(const std::function<void(const FrameInputs&)>* onHeld);
+	// with its inputs), and its state hashed as the fighters hash theirs. A
+	// replay's `taken` frame (StepTaken) runs those inputs in place of the
+	// recording's, unchecked.
+	StepResult StepWatched(const std::function<void(const FrameInputs&)>* onHeld, const FrameInputs* taken);
 	// Step and StepHeld's bodies; the public ones count the Waiting results.
 	StepResult StepBody(PackedInput localInput);
 	StepResult StepHeldBody(PackedInput localInput, const std::function<void(const FrameInputs&)>& onInputs);

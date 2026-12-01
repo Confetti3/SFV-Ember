@@ -95,6 +95,11 @@ public:
 	// its x (sfv::fighter::kMirrored). None while the battle's fighters cannot
 	// be found or read.
 	std::optional<bool> FacingRight(int side) const;
+	// Where the fighter of `side` stands along the stage, larger to the
+	// screen's right: its fight position's x (sfv::fighter::kFightPosition),
+	// part of the rollback state, as the next update begins. None while the
+	// battle's fighters cannot be found or read.
+	std::optional<float> StageX(int side) const;
 	// A Practice room's game (sfv::practice): both players' vital, EX and
 	// V-gauges refill and nobody is knocked out, set as Training's menu sets
 	// them, in the battle data's tables and each fighter's copy. Once bound,
@@ -217,6 +222,8 @@ public:
 private:
 	void Forget();
 	uint8_t* FindUnit(uint32_t typeRva) const;
+	// The CharaUnit of `side` (sfv::fighter::kSide), or null.
+	uint8_t* CharaOf(int side) const;
 	void WaitingToBind(const char* what);
 	void RunUpdate();
 	// A frame whose inputs carry the skip bit with the match decided: the

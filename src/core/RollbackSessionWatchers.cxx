@@ -13,7 +13,7 @@
 
 namespace sfve {
 
-RollbackSession::StepResult RollbackSession::StepWatched(const std::function<void(const FrameInputs&)>* onHeld)
+RollbackSession::StepResult RollbackSession::StepWatched(const std::function<void(const FrameInputs&)>* onHeld, const FrameInputs* taken)
 {
 	FrameInputs inputs;
 	if (replaying_) {
@@ -31,7 +31,9 @@ RollbackSession::StepResult RollbackSession::StepWatched(const std::function<voi
 			Fail("a lagged replay cannot hold the game");
 			return StepResult::Failed;
 		}
-		if (!ReplayInputs(onHeld != nullptr, &inputs)) return StepResult::Failed;
+		// A takeover's frame plays its own inputs; the recording's are checked against the game.
+		if (taken) inputs = *taken;
+		else if (!ReplayInputs(onHeld != nullptr, &inputs)) return StepResult::Failed;
 	} else {
 		ActiveScope active(this);
 		ggpo_idle(session_, 0);

@@ -644,6 +644,9 @@ void RegisterReplayCommands()
 		else if (verb == "stepback") SubmitPlaybackCommand(rt::Command::StepBack, rt::Device::Keyboard, session);
 		else if (verb == "restart") SubmitPlaybackCommand(rt::Command::Restart, rt::Device::Keyboard, session);
 		else if (verb == "loop") SubmitPlaybackCommand(rt::Command::Loop, rt::Device::Keyboard, session);
+		else if (verb == "take1") SubmitPlaybackCommand(rt::Command::TakeoverPrimary, rt::Device::Keyboard, session);
+		else if (verb == "take2") SubmitPlaybackCommand(rt::Command::TakeoverSecondary, rt::Device::Keyboard, session);
+		else if (verb == "other") SubmitPlaybackCommand(rt::Command::TakeoverOther, rt::Device::Keyboard, session);
 		else if (verb == "seek" || verb == "jump") {
 			// "seek <frame>": that frame of the recording; "jump <+/-seconds>": that long on from where the playback is.
 			char* end = nullptr;
@@ -678,7 +681,7 @@ void RegisterReplayCommands()
 			return "ok queued " + file;
 		} else {
 			return std::string("error usage: replay watch <file|latest> | keep <file> 0|1 | pause | step | slower | faster | "
-				"stepback | restart | loop | seek <frame> | jump <+/-seconds> | stop");
+				"stepback | restart | loop | seek <frame> | jump <+/-seconds> | take1 | take2 | other | stop");
 		}
 		return "ok session " + std::to_string(session);
 	});

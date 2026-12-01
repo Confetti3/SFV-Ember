@@ -142,13 +142,18 @@ private:
 	// A watcher's frame (EMBER_LIBRARY.md section 25): the next frame P1
 	// streamed and, while this copy is behind, a few more (SF4's
 	// SpectatorCatchUp), each through the decisions a fighter's frame takes.
-	void WatchFrames(SfvAdapter& adapter);
-	// One of them; false when no frame was played.
-	bool WatchFrame(SfvAdapter& adapter);
+	// `taken`: a replay's takeover frame plays these inputs in place of the
+	// recording's (adapter::PlaybackTurn::Play::Taken); null for any other.
+	void WatchFrames(SfvAdapter& adapter, const FrameInputs* taken = nullptr);
+	// One of them; false when no frame was played. A taken frame's state is
+	// not the recording's: the seeker takes none of it.
+	bool WatchFrame(SfvAdapter& adapter, const FrameInputs* taken = nullptr);
 	// A replay's engine frame: what its playback asks of this one (ember/
-	// SfvPlayback.cxx): a frame by the transport, or a seek on its way, which
-	// puts back a state first when it goes back and plays on to its frame, up to
-	// 30 updates an engine frame, each through the decisions a watcher's frame takes.
+	// SfvPlayback.cxx, which puts back the states its seeks and takeover go
+	// back to, on the session through the seeker): nothing, a frame by the
+	// transport, a takeover's frame on its own inputs, or a seek on its way,
+	// up to 30 updates an engine frame, each through the decisions a watcher's
+	// frame takes.
 	void PlayReplay(SfvAdapter& adapter);
 	// P1's session kept for its watchers after the battle: closed if it is
 	// not already, and freed.

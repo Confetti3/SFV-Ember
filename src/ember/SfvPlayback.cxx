@@ -2,6 +2,7 @@
 
 #include "ember/PlaybackBook.hxx"
 #include "ember/SfvReplays.hxx"
+#include "mod/GameInput.hxx"
 #include "mod/Log.hxx"
 #include "mod/XInputHooks.hxx"
 
@@ -24,9 +25,12 @@ namespace {
 namespace fs = std::filesystem;
 namespace rt = sf4e::replaytransport;
 using mod::Log;
+using Phase = PlaybackTakeover::Phase;
 
 // Differences between checkpoints that are logged, as the log is not to fill when a playback is off the recording.
 constexpr int kMostLoggedDifferences = 8;
+// SFV's directions in its battle's input word, the screen's (mod/GameInput.hxx): what a takeover's dummy holds.
+constexpr sf4e::takeover::DirectionBits kDirections{mod::input::kLeft, mod::input::kRight, mod::input::kDown};
 
 // The playback, from Watch now to the main menu's return. Game thread, but
 // for the queues below and the published session.
@@ -48,12 +52,15 @@ struct State {
 	SeekGround ground;
 	rt::SeekBounds bounds;
 	bool seekable = false;
+	PlaybackTakeover takeover{kDirections};
 	bool stopAsked = false;
 	int differenceLogs = 0;
 };
 State s_playback;
-// s_playback.playing, for other threads (the window's keys).
+// s_playback.playing, and whether a player has a fighter of it, for other
+// threads (the window's keys, the game's pad reads).
 std::atomic<bool> s_running{false};
+std::atomic<bool> s_takenOver{false};
 rt::CommandQueue s_commands;
 std::atomic<uint32_t> s_session{0};
 // The stop asked from any thread, under the session it was asked in.
@@ -138,6 +145,169 @@ void TakeNumberedSeek(State& p, const PlaybackSeekAsk& ask)
 	BeginSeek(p, p.seek.To(ask.relative ? base + ask.value : ask.value, p.ground.frame, p.bounds), "seek by number");
 }
 
+// The route of the playback's commands (ReplayTransport.hxx: Route, FateOf):
+// the transport's on every frame of the recording, as Ember steps them all
+// (SF4's acts only in the fight, the game's own cadence running the rest),
+// and the takeover's while a player has a fighter, when the transport and the
+// seeks stand down.
+rt::Route RouteOf(const PlaybackTakeover& takeover)
+{
+	return takeover.Taken() ? rt::Route::Takeover : rt::Route::Transport;
+}
+
+// Whether a command acts now (FateOf on SFV's route) or is dropped unseen.
+// SFV has no export and no pause menu over a replay (the context's defaults),
+// so its routes refuse nothing: a take outside the fight is the takeover's to
+// refuse.
+bool Acts(rt::Command command, const PlaybackTakeover& takeover)
+{
+	return rt::FateOf(command, RouteOf(takeover), rt::Context{}) == rt::Fate::Take;
+}
+
+// The seeks the pipe asked for by number since the last frame, under this
+// playback. A takeover drops them, as it drops the keys' (FateOf).
+void TakeNumberedSeeks(State& p)
+{
+	std::vector<NumberedAsk> asks;
+	{
+		std::lock_guard lock(s_asksMutex);
+		asks.swap(s_asks);
+	}
+	for (const NumberedAsk& entry : asks) {
+		if (entry.session != p.view.session || p.takeover.Taken()) continue;
+		p.view.taken++;
+		TakeNumberedSeek(p, entry.ask);
+	}
+}
+
+// A takeover's command: its step in the phase it is taken in (StepOf), acted
+// on at once. A take is refused outside the fight and where no state can be
+// put back (`canTake`). True when the moment taken was put back.
+bool TakeTakeoverCommand(State& p, rt::Command command, RollbackSession& session, bool canTake)
+{
+	switch (p.takeover.Act(rt::StepOf(command, p.takeover.GetPhase()), session, p.playing->frames, canTake)) {
+	case PlaybackTakeover::Acted::None: return false;
+	case PlaybackTakeover::Acted::Refused:
+		p.view.refused++;
+		return false;
+	case PlaybackTakeover::Acted::Took:
+		Log("replays: takeover: player %d taken at frame %d", p.takeover.GetPlan().side + 1, p.takeover.KeptFrame());
+		return false;
+	case PlaybackTakeover::Acted::PutBack: break;
+	}
+	const int frame = p.takeover.KeptFrame();
+	Log("replays: takeover: %s at frame %d", p.takeover.Taken() ? "retry" : "back to the replay", frame);
+	// The clock is the recording's at the moment taken, as after a seek.
+	p.book.NoteSeek(frame, reach::SpanAt(p.playing->frames, frame).from);
+	ShowClock(p);
+	return true;
+}
+
+// The takeover's phase changed: the transport starts over (a takeover plays
+// at 1x, and the replay plays on at 1x after it), a seek on its way ends (a
+// takeover has the battle), and the other threads hear whether the pads and
+// the fight's keys are the fighter's (PlaybackTakenOver).
+void FollowTakeover(State& p)
+{
+	p.transport.Reset();
+	if (p.seek.Seeking()) Log("replays: the seek to frame %d ends: a takeover has the battle", p.seek.Target());
+	p.seek.Cancel();
+	s_takenOver = p.takeover.Taken();
+}
+
+// No takeover: a playback starts, ends, or is asked to stop (the pads and the
+// keys are its controls again while its battle goes back).
+void EndTakeover(State& p)
+{
+	p.takeover.Reset();
+	p.view.takeover = p.takeover.GetPhase();
+	p.view.plan = p.takeover.GetPlan();
+	s_takenOver = false;
+}
+
+// A takeover's engine frame: one battle frame at 1x on the takeover's inputs
+// while it plays, the session's next being `frame`; none once its round is over.
+PlaybackTurn TakeoverTurn(const State& p, int frame, const PlaybackTakeover::Sight& sight)
+{
+	PlaybackTurn turn;
+	turn.play = PlaybackTurn::Play::Hold;
+	if (p.takeover.GetPhase() != Phase::Playing) return turn;
+	turn.play = PlaybackTurn::Play::Taken;
+	turn.inputs = p.takeover.Inputs(p.playing->frames, frame, sight);
+	return turn;
+}
+
+// A seek that goes back puts back the state nearest before its frame
+// (ReplaySeeker::Restore); false, the seek dropped, when none could be.
+bool RestoreForSeek(State& p, RollbackSession& session, ReplaySeeker& seeker)
+{
+	const int frame = seeker.Restore(session, p.seek.Target());
+	if (frame < 0) {
+		Log("replays: no state could be put back for the seek to frame %d; it is dropped", p.seek.Target());
+		p.seek.Cancel();
+		return false;
+	}
+	p.book.NoteSeek(frame, p.ground.span.from);
+	ShowClock(p);
+	return true;
+}
+
+// The recording's engine frame: a seek or the loop on its way, else a frame
+// by the transport.
+PlaybackTurn SeekTurn(State& p, RollbackSession& session, ReplaySeeker& seeker, const SeekGround& ground)
+{
+	// A seek and a loop are as long as a state can be put back for them: out
+	// of the game's fight (the WIN, the next game) they are gone.
+	if (!p.seekable) {
+		if (p.seek.Seeking()) Log("replays: the seek to frame %d lost its ground at frame %d; dropped", p.seek.Target(), ground.frame);
+		p.seek.Cancel();
+		p.seek.ClearLoop();
+	}
+	// A loop that has reached its B goes back to A.
+	if (p.seekable && !p.seek.Seeking()) BeginSeek(p, p.seek.Wrap(ground.frame), "loop");
+	if (p.seek.Seeking()) {
+		if (!p.seek.Progress(ground.frame)) {
+			Log("replays: the seek to frame %d did not reach it from frame %d; dropped", p.seek.Target(), ground.frame);
+			p.seek.Cancel();
+		} else if (p.seek.Reached(ground.frame)) {
+			p.seek.Land();
+			Log("replays: the seek landed at frame %d (seek %u)", ground.frame, p.seek.Landed());
+		}
+	}
+	PlaybackTurn turn;
+	if (!p.seek.Seeking()) {
+		turn.play = p.transport.Hold() ? PlaybackTurn::Play::Hold : PlaybackTurn::Play::Recording;
+		return turn;
+	}
+	// Fast: a few engine frames of up to kMostSeekFrames updates, whatever the
+	// transport says; one that goes back puts its state back first.
+	if (p.seek.TakeRestore() && !RestoreForSeek(p, session, seeker)) {
+		turn.play = PlaybackTurn::Play::Hold;
+		return turn;
+	}
+	turn.play = PlaybackTurn::Play::Seek;
+	turn.goal = p.seek.Target();
+	return turn;
+}
+
+// What the strip shows of the transport, the seeks and the takeover after a
+// turn, the session's next frame being `position`.
+void ShowTurn(State& p, int position)
+{
+	p.view.paused = p.transport.Paused();
+	p.view.divisor = p.transport.Divisor();
+	p.view.takeover = p.takeover.GetPhase();
+	p.view.plan = p.takeover.GetPlan();
+	p.view.seek.position = (uint32_t)position;
+	p.view.seek.floor = p.seekable ? (uint32_t)p.bounds.floor : 0;
+	p.view.seek.last = p.seekable ? (uint32_t)p.bounds.last : 0;
+	p.seek.Show(p.view.seek);
+	// While a player has a fighter the seeks stand down: the strip shows no
+	// timeline, and no loop keeps it up (the marks wait for the replay).
+	p.view.seek.offered = !p.takeover.Taken();
+	if (p.takeover.Taken()) p.view.seek.loop = rt::LoopPhase::Off;
+}
+
 void LogDifference(State& p, int frame, uint64_t hash, uint64_t recorded)
 {
 	if (p.differenceLogs++ >= kMostLoggedDifferences) return;
@@ -202,16 +372,21 @@ void TickPad(int deviceType, int deviceIndex)
 	p.view.session = s_session;
 	if (!p.playing || deviceType != sf4e::input::PadXInput) return;
 	// The pad's own buttons, as the game last read them before the shell
-	// hid them from it (XInputHooks): RB, RT, LB, X and the D-pad, and View to stop.
+	// hid them from it (XInputHooks): RB, RT, LB, X, L3, R3 and the D-pad, and
+	// View to stop. While a player has a fighter they are its, but for Back's
+	// gesture (ReplayPad's Takeover mode: a tap retries, a hold goes back to
+	// the replay), and View stops nothing. SFV's own pause menu has no place
+	// over a replay, so the pad is never the menu's.
 	const mod::PadSeen seen = mod::LastPadState(deviceIndex);
 	uint32_t physical = seen.connected ? sf4e::input::xinput::Physical(seen.buttons) | sf4e::input::xinput::Directions(seen.buttons) : 0;
 	if (seen.leftTrigger) physical |= sf4e::input::xinput::LT;
 	if (seen.rightTrigger) physical |= sf4e::input::xinput::RT;
+	const rt::PadMode mode = rt::PadModeOf(false, p.takeover.GetPhase());
 	rt::Command commands[rt::kMostPadCommands];
-	const int count = p.pad.Sample(physical, GetTickCount64() / 1000.0, rt::PadMode::Transport, commands);
+	const int count = p.pad.Sample(physical, GetTickCount64() / 1000.0, mode, commands);
 	for (int i = 0; i < count; i++) s_commands.Submit(commands[i], rt::Device::Pad, s_session);
 	const bool view = (physical & sf4e::input::xinput::View) != 0;
-	if (view && !p.viewHeld) SubmitPlaybackStop(s_session);
+	if (view && !p.viewHeld && mode == rt::PadMode::Transport) SubmitPlaybackStop(s_session);
 	p.viewHeld = view;
 }
 
@@ -240,6 +415,11 @@ void StatusFields(nlohmann::json& out)
 	out["snapshots"] = p.ground.snapshots;
 	out["seeks"] = p.seek.Landed();
 	out["seeking"] = p.seek.Seeking();
+	// The takeover: its phase (0 off, 1 a fighter taken, 2 its round over), the side taken, what the other
+	// fighter does (0 follows the replay, 1 stands, 2 blocks, 3 blocks low) and the frame taken at (-1 before any).
+	const PlaybackTakeover::Plan& plan = p.takeover.GetPlan();
+	out["takeover"] = {{"phase", (int)p.takeover.GetPhase()}, {"side", plan.side}, {"other", (int)plan.other},
+		{"frame", p.takeover.KeptFrame()}};
 	out["furthest"] = p.book.Furthest();
 	out["frames"] = p.book.Played();
 	out["compared"] = p.book.CheckpointsCompared();
@@ -265,6 +445,7 @@ std::shared_ptr<const replay::Replay> TakeArmedReplay()
 	p.pad.Offer(true);
 	p.book.Start(p.playing);
 	p.seek.Reset();
+	EndTakeover(p);
 	p.view = rt::View{};
 	p.view.session = ++s_session;
 	p.view.playback = p.view.armed = true;
@@ -274,84 +455,47 @@ std::shared_ptr<const replay::Replay> TakeArmedReplay()
 	return p.playing;
 }
 
-PlaybackTurn PlaybackTurnFor(const SeekGround& ground)
+PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, const SeekGround& ground,
+	const PlaybackTakeover::Sight& sight)
 {
 	State& p = s_playback;
-	PlaybackTurn turn;
-	if (!p.playing) return turn;
+	if (!p.playing) return {};
 	TakeGround(p, ground);
+	const Phase phase = p.takeover.GetPhase();
+	// A takeover's round is over once its battle reads no inputs (a knockout,
+	// the time): the battle holds there. Before the commands, so that a Retry
+	// or a Back to the replay asked now acts on it.
+	if (p.takeover.EndRound(sight.fight)) Log("replays: takeover: the round is over at frame %d", ground.frame);
 	// What the player asked since the last frame, in the order they asked it.
+	bool putBack = false;
 	for (const auto& entry : s_commands.Take(p.view.session)) {
+		if (!Acts(entry.command, p.takeover)) continue;
 		p.view.device = entry.device;
 		p.view.taken++;
 		switch (rt::KindOf(entry.command)) {
 		case rt::Kind::Transport: p.transport.Apply(entry.command); break;
 		case rt::Kind::Seek: TakeSeekCommand(p, entry.command); break;
-		// SFV draws no frame meter or input lanes over a replay, and has no takeover yet.
-		case rt::Kind::Layer: case rt::Kind::Takeover: break;
+		case rt::Kind::Takeover:
+			if (TakeTakeoverCommand(p, entry.command, session, sight.fight && ground.canRestore)) putBack = true;
+			break;
+		// SFV draws no frame meter or input lanes over a replay.
+		case rt::Kind::Layer: break;
 		}
 	}
-	std::vector<NumberedAsk> asks;
-	{
-		std::lock_guard lock(s_asksMutex);
-		asks.swap(s_asks);
-	}
-	for (const NumberedAsk& entry : asks) {
-		if (entry.session != p.view.session) continue;
-		p.view.taken++;
-		TakeNumberedSeek(p, entry.ask);
-	}
+	TakeNumberedSeeks(p);
 	{
 		std::lock_guard lock(s_stopMutex);
 		if (s_stopFor && *s_stopFor == p.view.session) p.stopAsked = true;
 		s_stopFor.reset();
 	}
-	// A seek and a loop are as long as a state can be put back for them: out
-	// of the game's fight (the WIN, the next game) they are gone.
-	if (!p.seekable) {
-		if (p.seek.Seeking()) Log("replays: the seek to frame %d lost its ground at frame %d; dropped", p.seek.Target(), ground.frame);
-		p.seek.Cancel();
-		p.seek.ClearLoop();
-	}
-	// A loop that has reached its B goes back to A.
-	if (p.seekable && !p.seek.Seeking()) BeginSeek(p, p.seek.Wrap(ground.frame), "loop");
-	if (p.seek.Seeking()) {
-		if (!p.seek.Progress(ground.frame)) {
-			Log("replays: the seek to frame %d did not reach it from frame %d; dropped", p.seek.Target(), ground.frame);
-			p.seek.Cancel();
-		} else if (p.seek.Reached(ground.frame)) {
-			p.seek.Land();
-			Log("replays: the seek landed at frame %d (seek %u)", ground.frame, p.seek.Landed());
-		}
-	}
-	p.view.paused = p.transport.Paused();
-	p.view.divisor = p.transport.Divisor();
-	p.view.seek.position = (uint32_t)ground.frame;
-	p.view.seek.floor = p.seekable ? (uint32_t)p.bounds.floor : 0;
-	p.view.seek.last = p.seekable ? (uint32_t)p.bounds.last : 0;
-	p.seek.Show(p.view.seek);
-	if (p.seek.Seeking()) {
-		// Fast: a few engine frames of up to kMostSeekFrames updates, whatever the transport says.
-		if (p.seek.TakeRestore()) turn.restoreBefore = p.seek.Target();
-		turn.goal = p.seek.Target();
-		turn.frames = 0;
-		return turn;
-	}
-	turn.frames = p.transport.Hold() ? 0 : 1;
+	if (p.takeover.GetPhase() != phase) FollowTakeover(p);
+	PlaybackTurn turn;
+	// The moment taken is back: the next engine frame plays, on a ground and a sight of it.
+	if (putBack) turn.play = PlaybackTurn::Play::Hold;
+	else if (p.takeover.Taken()) turn = TakeoverTurn(p, session.Frame(), sight);
+	else turn = SeekTurn(p, session, seeker, ground);
+	ShowTurn(p, session.Frame());
 	return turn;
-}
-
-void NotePlaybackRestored(int frame)
-{
-	State& p = s_playback;
-	if (!p.playing) return;
-	if (frame < 0) {
-		Log("replays: no state could be put back for the seek to frame %d; it is dropped", p.seek.Target());
-		p.seek.Cancel();
-		return;
-	}
-	p.book.NoteSeek(frame, p.ground.span.from);
-	ShowClock(p);
 }
 
 bool TakePlaybackStop()
@@ -359,6 +503,7 @@ bool TakePlaybackStop()
 	State& p = s_playback;
 	const bool asked = p.playing && p.stopAsked;
 	p.stopAsked = false;
+	if (asked) EndTakeover(p);
 	return asked;
 }
 
@@ -366,14 +511,15 @@ void NotePlaybackFrame(int frame, bool fight, unsigned game)
 {
 	State& p = s_playback;
 	if (!p.playing) return;
-	p.book.NoteFrame(frame, fight, game);
+	if (p.takeover.Taken()) p.book.NoteTakenFrame(fight, game);
+	else p.book.NoteFrame(frame, fight, game);
 	ShowClock(p);
 }
 
 void NotePlaybackCheckpoint(int frame, std::uint64_t hash)
 {
 	State& p = s_playback;
-	if (!p.playing) return;
+	if (!p.playing || p.takeover.Taken()) return;
 	uint64_t recorded = 0;
 	if (p.book.NoteCheckpoint(frame, hash, &recorded) == PlaybackBook::Compared::FirstDifference) {
 		LogDifference(p, frame, hash, recorded);
@@ -410,6 +556,7 @@ void EndPlayback(const std::string& why)
 	p.why = why;
 	p.playing.reset();
 	s_running = false;
+	EndTakeover(p);
 	p.ended = true;
 	p.view = rt::View{};
 	p.view.session = ++s_session;
@@ -419,6 +566,11 @@ void EndPlayback(const std::string& why)
 bool PlaybackRunning()
 {
 	return s_running;
+}
+
+bool PlaybackTakenOver()
+{
+	return s_takenOver;
 }
 
 void SubmitPlaybackCommand(rt::Command command, rt::Device device, std::uint32_t session)

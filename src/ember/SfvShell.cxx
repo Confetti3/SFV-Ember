@@ -283,11 +283,12 @@ struct Shell {
 	// When the shell last showed or hid (ImGui's clock), for its fade.
 	double changedAt = -1;
 	// A replay's playback (EMBER_LIBRARY.md section 26): the Replays
-	// screen's counts last seen, and when the strip was last asked for (a
-	// control taken, or the playback starting).
+	// screen's counts last seen, when the strip was last asked for (a
+	// control taken, or the playback starting), and when a control was last
+	// refused outside the fight.
 	std::uint64_t logOpensSeen = 0, returnsSeen = 0;
-	std::uint32_t takenSeen = 0, sessionSeen = 0;
-	double takenAt = -1;
+	std::uint32_t takenSeen = 0, refusedSeen = 0, sessionSeen = 0;
+	double takenAt = -1, refusedAt = -1;
 };
 
 // Ember's shell over SFV fades in and out, the ground and all, rather than
@@ -354,24 +355,32 @@ Shell& TheShell()
 }
 
 // A replay's playback (EMBER_LIBRARY.md section 26): its keys, read as SF4's
-// overlay reads them (F1 pause, F2 step, F3 slower, F4 faster), and Esc to
-// stop watching; the seeks' (docs/design/beta10/replay-seek.md): the comma
-// steps back (held, it repeats), Left and Right jump five seconds, Home
-// restarts, L cycles the loop. Then the library's strip, shown for a while
-// after each control and as the playback starts, and while paused or slower,
-// with its timeline. SFV has no frame meter or input lanes over a replay.
+// overlay reads them (F1 pause, F2 step, F3 slower, F4 faster, and replay
+// takeover's F6 and F7, which take player 1 and 2 and, while a fighter is
+// taken, retry and go back to the replay, and F8, what the other fighter
+// does), and Esc to stop watching; the seeks' (docs/design/beta10/
+// replay-seek.md): the comma steps back (held, it repeats), Left and Right
+// jump five seconds, Home restarts, L cycles the loop. While a fighter is
+// taken the playback drops the transport's and the seeks' (their keys are
+// the fight's then). Then the library's strip, shown for a while after each
+// control and as the playback starts, and while paused or slower, or a
+// takeover's round is over, with its timeline, and the "works during the
+// fight" chip after a control refused outside it. SFV has no frame meter or
+// input lanes over a replay.
 void DrawReplayControls(Shell& shell, const Snapshot& snapshot, bool shellShown)
 {
 	namespace rt = sf4e::replaytransport;
 	const rt::View& playback = snapshot.replays.playback;
 	const double now = ImGui::GetTime();
 	if (!playback.playback) {
-		shell.takenAt = -1;
+		shell.takenAt = shell.refusedAt = -1;
 		return;
 	}
 	if (playback.session != shell.sessionSeen || playback.taken != shell.takenSeen) shell.takenAt = now;
+	if (playback.session == shell.sessionSeen && playback.refused != shell.refusedSeen) shell.refusedAt = now;
 	shell.sessionSeen = playback.session;
 	shell.takenSeen = playback.taken;
+	shell.refusedSeen = playback.refused;
 	if (shellShown) return;
 	const ImGuiIO& io = ImGui::GetIO();
 	if (overlay::GameWindowFocused() && !io.WantTextInput && !io.KeyAlt) {
@@ -381,6 +390,9 @@ void DrawReplayControls(Shell& shell, const Snapshot& snapshot, bool shellShown)
 		for (int steps = ImGui::GetKeyPressedAmount(ImGuiKey_F2, .3f, .1f); steps > 0; --steps) send(rt::Command::Step);
 		if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) send(rt::Command::Slower);
 		if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) send(rt::Command::Faster);
+		if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) send(rt::Command::TakeoverPrimary);
+		if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) send(rt::Command::TakeoverSecondary);
+		if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) send(rt::Command::TakeoverOther);
 		if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) SubmitPlaybackStop(playback.session);
 		for (int steps = ImGui::GetKeyPressedAmount(ImGuiKey_Comma, .3f, .1f); steps > 0; --steps) send(rt::Command::StepBack);
 		if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) send(rt::Command::JumpBack);
@@ -396,12 +408,16 @@ void DrawReplayControls(Shell& shell, const Snapshot& snapshot, bool shellShown)
 	view.round = playback.round;
 	view.cursor = playback.cursor;
 	view.pad = playback.device == rt::Device::Pad;
-	// Paused, slower, or with a loop set, the strip stays: the loop's marks are on it.
-	view.stripAlpha = rt::StripAlpha(playback.paused || playback.seek.loop != rt::LoopPhase::Off, playback.divisor,
-		shell.takenAt < 0 ? -1 : now - shell.takenAt);
+	// Paused, slower, or with a loop set, the strip stays: the loop's marks are
+	// on it. So does a takeover's round that is over: it waits on Retry.
+	const bool held = playback.paused || playback.seek.loop != rt::LoopPhase::Off || playback.takeover == sf4e::takeover::Phase::RoundOver;
+	view.stripAlpha = rt::StripAlpha(held, playback.divisor, shell.takenAt < 0 ? -1 : now - shell.takenAt);
+	view.unavailable = shell.refusedAt >= 0 && now - shell.refusedAt < rt::kChipSeconds;
 	view.seek = playback.seek;
 	view.meterOffered = false;
-	view.takeoverOffered = false;
+	view.takeoverOffered = true;
+	view.takeover = playback.takeover;
+	view.plan = playback.plan;
 	view.stopOffered = true;
 	sf4e::ui::DrawReplayStrip(view);
 }
@@ -638,8 +654,11 @@ bool TakesPad(unsigned long slot, unsigned short buttons)
 	if (!EmberRuntimeRunning()) return false;
 	// A replay's battle plays the recording's inputs, and SFV's own pause
 	// menu has no place over it: every pad is the playback's controls
-	// (SfvReplays reads them from XInputHooks' record).
-	if (PlaybackRunning()) return true;
+	// (SfvReplays reads them from XInputHooks' record). While a player has a
+	// fighter of it, the game reads the pads, as the fighter's input is pad 0
+	// as the game computes it, but while the shell holds them; the takeover's
+	// own gesture is Back, which is no button of the battle's input.
+	if (PlaybackRunning()) return !PlaybackTakenOver() || s_menuPads.Holds();
 	const auto snapshot = facade::GetRuntimeSnapshotShared();
 	const input::Device& device = snapshot->inputDevice;
 	if (device.type == input::PadXInput && device.index == (int)slot) {
@@ -678,6 +697,7 @@ bool TakesKey(unsigned message, unsigned key)
 {
 	KeyboardHolders holders;
 	holders.playback = PlaybackRunning();
+	holders.takeover = PlaybackTakenOver();
 	if (EmberRuntimeRunning()) {
 		if (const auto snapshot = facade::GetRuntimeSnapshotShared()) holders.menuLocked = NativeMenuLocked(*snapshot);
 	}
@@ -754,8 +774,13 @@ bool ShellTakesPads()
 bool KeepsKeyFromGame(const KeyboardHolders& holders, unsigned message, unsigned key)
 {
 	if (holders.menuLocked && message == WM_KEYDOWN) return true;
-	return holders.playback && (message == WM_KEYDOWN || message == WM_KEYUP) &&
-		((key >= VK_F1 && key <= VK_F4) || key == VK_ESCAPE || sf4e::replaytransport::SeekKey(key));
+	if (!holders.playback || (message != WM_KEYDOWN && message != WM_KEYUP)) return false;
+	// The transport's keys, the takeover's and Esc. The seeks' are pressed for
+	// the playback only while the recording plays, as a taken fighter may be
+	// played with them; their releases always reach the game, so that one held
+	// as a takeover ends is let go there.
+	const bool control = (key >= VK_F1 && key <= VK_F4) || (key >= VK_F6 && key <= VK_F8) || key == VK_ESCAPE;
+	return control || (!holders.takeover && message == WM_KEYDOWN && sf4e::replaytransport::SeekKey(key));
 }
 
 void InstallEmberShell()
@@ -786,10 +811,11 @@ void InstallEmberShell()
 	ui.beginFrame = BeginFrame;
 	ui.draw = Draw;
 	ui.takesPad = TakesPad;
-	// During a replay's playback its keys are Ember's (F1 to F4, Esc, and the
-	// seeks': comma, Left, Right, Home, L), kept from the game as SF4's window
-	// procedure keeps them (KeepsKey); in a room the game's main menu gets no
-	// key press, as it gets no pad.
+	// During a replay's playback its keys are Ember's (F1 to F4, F6 to F8,
+	// Esc, and but while a fighter is taken the seeks': comma, Left, Right,
+	// Home, L), kept from the game as SF4's window procedure keeps them
+	// (KeepsKeyFromGame); in a room the game's main menu gets no key press, as
+	// it gets no pad.
 	ui.takesKey = TakesKey;
 	ui.takesMessage = TakesMessage;
 	ui.windowFound = WindowFound;

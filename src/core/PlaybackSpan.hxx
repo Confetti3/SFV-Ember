@@ -68,4 +68,13 @@ inline int LandingAfter(const ReplayFrames& frames, int target, int last)
 	return -1;
 }
 
+// The end of the fight `frame` is in: the first frame at or after it that
+// reads no inputs (its round's knockout or time), or the frames' end.
+inline int FightEnd(const ReplayFrames& frames, int frame)
+{
+	int at = std::max(frame, 0);
+	while (at < static_cast<int>(frames.size()) && frames[(size_t)at].Fight()) at++;
+	return at;
+}
+
 } // namespace sfve::reach

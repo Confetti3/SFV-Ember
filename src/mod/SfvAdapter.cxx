@@ -241,19 +241,32 @@ uint8_t* SfvAdapter::FindUnit(uint32_t typeRva) const
 	return GameFindUnit(rollbackUnit_, typeRva);
 }
 
-std::optional<bool> SfvAdapter::FacingRight(int side) const
+uint8_t* SfvAdapter::CharaOf(int side) const
 {
-	if (!rollbackUnit_ || side < 0 || side >= kPlayers) return std::nullopt;
+	if (!rollbackUnit_ || side < 0 || side >= kPlayers) return nullptr;
 	for (int index = 0; index < kPlayers; index++) {
 		uint8_t* chara = GameFindUnit(rollbackUnit_, sfv::unit::kCharaUnitType, (uint32_t)index);
 		int32_t charaSide = -1;
-		if (!chara || !TryRead(chara + sfv::fighter::kSide, &charaSide) || charaSide != side) continue;
-		const uint8_t* part = GameFindPart(chara, sfv::fighter::kActionPartType);
-		int32_t mirrored = 0;
-		if (!part || !TryRead(part + sfv::fighter::kMirrored, &mirrored)) return std::nullopt;
-		return mirrored != 1;
+		if (chara && TryRead(chara + sfv::fighter::kSide, &charaSide) && charaSide == side) return chara;
 	}
-	return std::nullopt;
+	return nullptr;
+}
+
+std::optional<bool> SfvAdapter::FacingRight(int side) const
+{
+	uint8_t* chara = CharaOf(side);
+	const uint8_t* part = chara ? GameFindPart(chara, sfv::fighter::kActionPartType) : nullptr;
+	int32_t mirrored = 0;
+	if (!part || !TryRead(part + sfv::fighter::kMirrored, &mirrored)) return std::nullopt;
+	return mirrored != 1;
+}
+
+std::optional<float> SfvAdapter::StageX(int side) const
+{
+	const uint8_t* chara = CharaOf(side);
+	float x = 0;
+	if (!chara || !TryRead(chara + sfv::fighter::kFightPosition, &x) || !std::isfinite(x)) return std::nullopt;
+	return x;
 }
 
 void SfvAdapter::FighterVisualParts(uint8_t* parts[kPlayers]) const
