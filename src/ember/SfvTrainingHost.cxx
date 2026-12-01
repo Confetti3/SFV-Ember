@@ -165,9 +165,9 @@ void InstallSfvTrainingHost()
 	});
 }
 
-bool TrainingControlsOpen()
+const sf4e::input::TrainingControls& TrainingControls()
 {
-	return s_controls.Open();
+	return s_controls;
 }
 
 void TrainingFocus(bool focused)

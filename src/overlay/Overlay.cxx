@@ -262,7 +262,9 @@ bool Attach(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& desc)
 	return true;
 }
 
-void Detach()
+// The overlay lets go of the swap chain it drew on; `ui` hears that nothing of
+// it is on screen until the overlay draws again.
+void Detach(const OverlayUi& ui)
 {
 	const sf4e::ui::OverlayLifecycle::Change change(s_lifecycle);
 	Release(s_r.target);
@@ -277,6 +279,7 @@ void Detach()
 	Release(s_r.device);
 	s_r = Renderer{};
 	s_shown = false;
+	if (ui.detached) ui.detached();
 }
 
 // Draws ImGui's data into `target` (the back buffer for Ember's frame, the
@@ -347,9 +350,9 @@ void Draw(IDXGISwapChain* swap)
 			return NoteSkippedWindow(desc.OutputWindow, "another window than the one the overlay draws on");
 		}
 		Log("overlay: the game's swap chain changed");
-		Detach();
+		Detach(ui);
 	}
-	if (!s_r.ready && !Attach(swap, desc)) return Detach();
+	if (!s_r.ready && !Attach(swap, desc)) return Detach(ui);
 	const sf4e::ui::OverlayLifecycle::Frame drawing(s_lifecycle);
 	if (!drawing) return;
 	// After Attach: the window procedure that answers it is in place.

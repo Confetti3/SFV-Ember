@@ -11,6 +11,7 @@
 #include "ember/SfvTraining.hxx"
 #include "ember/SfvVerification.hxx"
 #include "mod/ControlPipe.hxx"
+#include "mod/FightInputHold.hxx"
 #include "mod/GameExit.hxx"
 #include "mod/GameHooks.hxx"
 #include "mod/GameInput.hxx"
@@ -288,10 +289,15 @@ void NetplayMode::StepFight(SfvAdapter& adapter, bool frozen)
 
 PackedInput NetplayMode::LocalInput(SfvAdapter& adapter, int frame)
 {
+	// What Ember keeps of the player's own input this frame (FightInputHold.hxx):
+	// all of it while it holds the game's input, as fight chat's message box
+	// does, and the directions while a quick line chord has them. A test's
+	// script is not the player's.
+	const input::FightInputHold held = input::FightInputHeld();
 	if (!intro_skip::Scenes(adapter.FlowState(), adapter.MatchDecided())) {
 		// A scripted player's blocks of moves face the way its fighter does.
 		const std::optional<bool> facing = config_.script.seed ? adapter.FacingRight(session_->LocalPlayer()) : std::nullopt;
-		return script_.At(frame, facing).value_or(adapter.Sampled(0));
+		return script_.At(frame, facing).value_or(input::Withhold(adapter.Sampled(0), held));
 	}
 	// The scenes (between two rounds, or a decided match's) read nothing but
 	// the skip request, so only a press counts here: the pad as the battle
@@ -301,6 +307,7 @@ PackedInput NetplayMode::LocalInput(SfvAdapter& adapter, int frame)
 	// its scenes whole unless asked.
 	PackedInput local = adapter.Sampled(0);
 	if (adapter.LocalPadsAny(intro_skip::kPressBits)) local |= intro_skip::kSkipBit;
+	local = input::Withhold(local, held);
 	if (intro_skip::ScriptedPress(scenes_.From(), frame, dev_.SkipAfter())) local |= input::kLP;
 	return local;
 }

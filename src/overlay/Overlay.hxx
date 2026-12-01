@@ -67,6 +67,12 @@ struct OverlayUi {
 	// Render thread, once the overlay draws on the game's window: the window,
 	// and whether the game shows it in exclusive full screen. Optional.
 	std::function<void(void* window, bool exclusiveFullScreen)> windowFound;
+	// Render thread, when the overlay lets go of the game's swap chain (it
+	// changed, or the overlay could not be set up on it): nothing of the
+	// interface is on screen until the overlay draws again, so whatever it
+	// holds over the game lets go now (SfvShell: a fight's message box).
+	// Optional.
+	std::function<void()> detached;
 };
 
 // Hooks the swap chain's Present and ResizeBuffers as one set

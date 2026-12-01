@@ -10,6 +10,7 @@
 // HUD and hitboxes, the dummy's reply. SFV's own pause menu keeps the game's
 // dummy settings, its own recording and its position reset.
 
+#include "common/TrainingPad.hxx"
 #include "ui/TrainingInRoom.hxx"
 
 namespace sfve::adapter {
@@ -27,9 +28,10 @@ void InstallSfvTrainingHost();
 void DrawSfvTrainingLab(bool available, bool shellShown, bool paused, bool focused, bool called,
 	const sf4e::ui::TrainingRoomStatus& room);
 
-// Whether the lab's controls are open, which hold the pad and the pointer as
-// Ember's menu does. Any thread.
-bool TrainingControlsOpen();
+// The lab's controls: while open they hold the pad and the pointer as
+// Ember's menu does, one of the owners of the game's input
+// (input::CapturesInput). Any thread.
+const sf4e::input::TrainingControls& TrainingControls();
 
 // Game thread, each read of the gameplay pad in Training: the chord that
 // opens the controls (View held, then Start), or on standby starts the
