@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include "ember/SfvFightChat.hxx"
+#include "common/FightChatInput.hxx"
 #include "mod/FightInputHold.hxx"
 #include "mod/IntroSkip.hxx"
 
