@@ -24,6 +24,7 @@ vcpkg_from_github(
         "ignored-inputs.patch"
         "confirmed-input-frame.patch"
         "qualified-event-constructor.patch"
+        "send-errors.patch"
 )
 
 # One canonical policy is compiled by both GGPO and the portable tests.
@@ -31,6 +32,11 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/input-repair.h"
     "${SOURCE_PATH}/src/lib/ggpo/network/input-repair.h" COPYONLY)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/input-bits.h"
     "${SOURCE_PATH}/src/lib/ggpo/network/input-bits.h" COPYONLY)
+# A failed send drops its datagram or disconnects its endpoint, instead of
+# asserting (SF4 Ember 1.7.0, FRaccie): send-errors.patch, rebased onto the
+# patches above.
+configure_file("${CMAKE_CURRENT_LIST_DIR}/send-errors.h"
+    "${SOURCE_PATH}/src/lib/ggpo/network/send-errors.h" COPYONLY)
 
 vcpkg_cmake_configure(
     SOURCE_PATH ${SOURCE_PATH}

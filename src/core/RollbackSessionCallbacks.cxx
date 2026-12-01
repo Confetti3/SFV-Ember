@@ -276,6 +276,13 @@ void RollbackSession::Event(const GGPOEvent& info)
 		if (keptForWatchers_) break;
 		peerDisconnected_ = true;
 		disconnectTimeoutMs_ = 0;
+		// This PC could not send to the other copy (the GGPO port's send-errors
+		// patch), which therefore never left: the failure says so.
+		if (int sendError = 0; ggpo_get_send_error(session_, info.u.disconnected.player, &sendError) == GGPO_OK && sendError) {
+			CoreLog("session: this PC could not send to the other copy (Winsock error %d)", sendError);
+			Fail("this PC could not send to the other copy");
+			break;
+		}
 		Fail(config_.watching ? "P1's stream ended" : "the other player disconnected");
 		break;
 	case GGPO_EVENTCODE_CONNECTION_INTERRUPTED:
