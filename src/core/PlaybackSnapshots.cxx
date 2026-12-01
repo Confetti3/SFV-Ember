@@ -29,10 +29,7 @@ void PlaybackSnapshots::Take(const StateLayout& layout, int frame)
 	if (held_.size() <= count_) held_.emplace_back();
 	// The spare buffer at the end moves to its place; those after it shift up.
 	std::rotate(held_.begin() + at, held_.begin() + count_, held_.begin() + count_ + 1);
-	Snapshot& snapshot = held_[at];
-	snapshot.frame = frame;
-	snapshot.bytes.resize(layout.TotalSize());
-	layout.SaveTo(snapshot.bytes.data());
+	held_[at].Take(layout, frame);
 	count_++;
 }
 

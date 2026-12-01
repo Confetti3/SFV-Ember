@@ -22,6 +22,7 @@
 
 #include <memory>
 #include <string>
+#include <variant>
 
 namespace {
 
@@ -31,7 +32,14 @@ namespace rt = sf4e::replaytransport;
 using Phase = sf4e::takeover::Phase;
 using Other = sf4e::takeover::Other;
 using StepResult = RollbackSession::StepResult;
-using Play = adapter::PlaybackTurn::Play;
+namespace turn = adapter::turn;
+
+// A turn's inputs when it is a takeover's frame (turn::Taken), else null.
+const FrameInputs* TakenInputs(const adapter::PlaybackTurn& next)
+{
+	const auto* taken = std::get_if<turn::Taken>(&next);
+	return taken ? &taken->inputs : nullptr;
+}
 
 // The recording: its battle reads no inputs in [kIgnoreFrom, kIgnoreTo), as a round's end.
 constexpr int kFrames = 900, kIgnoreFrom = 500, kIgnoreTo = 560;
@@ -81,24 +89,20 @@ struct Playback {
 	// One engine frame, `pad` the player's: the playback's turn, then what it asks for.
 	adapter::PlaybackTurn Turn(PackedInput pad = 0)
 	{
-		const adapter::PlaybackTurn turn =
-			adapter::PlaybackTurnFor(session, seeker, seeker.Ground(session, replay->frames, diagnostics), MockSight(game, pad));
-		switch (turn.play) {
-		case Play::Hold: break;
-		case Play::Recording: Frame(nullptr); break;
-		case Play::Taken: Frame(&turn.inputs); break;
-		case Play::Seek:
-			for (unsigned played = 0; session.Frame() < turn.goal && played < rt::kMostSeekFrames; played++) Frame(nullptr);
-			break;
+		const adapter::PlaybackTurn next = adapter::PlaybackTurnFor(session, seeker, diagnostics, MockSight(game, pad));
+		if (const auto* seek = std::get_if<turn::Seek>(&next)) {
+			for (unsigned played = 0; session.Frame() < seek->goal && played < rt::kMostSeekFrames; played++) Frame(nullptr);
+		} else if (!std::holds_alternative<turn::Hold>(next)) {
+			Frame(TakenInputs(next));
 		}
-		return turn;
+		return next;
 	}
-	void Frame(const FrameInputs* taken)
+	void Frame(const FrameInputs* given)
 	{
-		if (!taken) seeker.Before(session, replay->frames);
+		seeker.Before(session, replay->frames);
 		const bool fight = game.InputsMatter();
-		REQUIRE((taken ? session.StepTaken(*taken) : session.Step(0)) == StepResult::Advanced);
-		adapter::NotePlaybackFrame(session.Frame() - 1, fight, 0);
+		REQUIRE((given ? session.StepTaken(*given) : session.Step(0)) == StepResult::Advanced);
+		adapter::NotePlaybackFrame(session.Frame() - 1, fight, !session.OffRecording(), 0);
 	}
 	// The recording plays on to `frame`.
 	void PlayTo(int frame)
@@ -142,7 +146,7 @@ TEST_CASE("a take is refused outside the fight, and in it takes that fighter at 
 		REQUIRE(play.View().paused);
 		const int frame = play.session.Frame();
 		play.Send(rt::Command::TakeoverSecondary);
-		const adapter::PlaybackTurn turn = play.Turn(kPunch);
+		const adapter::PlaybackTurn taking = play.Turn(kPunch);
 		CHECK(play.View().takeover == Phase::Playing);
 		CHECK(play.View().plan.side == 1);
 		CHECK_FALSE(play.View().paused);
@@ -150,9 +154,10 @@ TEST_CASE("a take is refused outside the fight, and in it takes that fighter at 
 		CHECK(adapter::PlaybackTakenOver());
 		CHECK(play.Status()["takeover"]["frame"] == frame);
 		// The frame plays at once: the player's pad on player 2's side, the recording on player 1's.
-		REQUIRE(turn.play == Play::Taken);
-		CHECK(turn.inputs.p[1] == kPunch);
-		CHECK(turn.inputs.p[0] == play.replay->frames[(size_t)frame].inputs.p[0]);
+		const FrameInputs* inputs = TakenInputs(taking);
+		REQUIRE(inputs);
+		CHECK(inputs->p[1] == kPunch);
+		CHECK(inputs->p[0] == play.replay->frames[(size_t)frame].inputs.p[0]);
 		CHECK(play.session.Frame() == frame + 1);
 	}
 }
@@ -162,7 +167,7 @@ TEST_CASE("while a fighter is taken the transport and the seeks drop; F6 retries
 	Playback play;
 	play.PlayTo(300);
 	play.Send(rt::Command::TakeoverPrimary);
-	for (int i = 0; i < 40; i++) REQUIRE(play.Turn(kForward).play == Play::Taken);
+	for (int i = 0; i < 40; i++) REQUIRE(TakenInputs(play.Turn(kForward)));
 	const uint32_t taken = play.View().taken;
 	const int frame = play.session.Frame();
 	REQUIRE(frame == 340);
@@ -171,33 +176,33 @@ TEST_CASE("while a fighter is taken the transport and the seeks drop; F6 retries
 		     rt::Command::JumpBack, rt::Command::Restart, rt::Command::Loop})
 		play.Send(command);
 	adapter::SubmitPlaybackSeek({false, 100}, adapter::PlaybackSession());
-	const adapter::PlaybackTurn turn = play.Turn(kForward);
+	const adapter::PlaybackTurn dropped = play.Turn(kForward);
 	CHECK(play.View().taken == taken);
 	CHECK(play.View().refused == 0);
 	CHECK_FALSE(play.View().paused);
 	CHECK(play.View().divisor == 1);
 	CHECK(play.View().seek.loop == rt::LoopPhase::Off);
 	CHECK_FALSE(play.View().seek.seeking);
-	CHECK(turn.play == Play::Taken);
+	CHECK(TakenInputs(dropped));
 	CHECK(play.session.Frame() == frame + 1);
 	SUBCASE("F6 retries: the moment taken is back, and the takeover plays on from it")
 	{
 		play.Send(rt::Command::TakeoverPrimary);
-		CHECK(play.Turn(kForward).play == Play::Hold);
+		CHECK(std::holds_alternative<turn::Hold>(play.Turn(kForward)));
 		CHECK(play.session.Frame() == 300);
 		CHECK(play.View().takeover == Phase::Playing);
 		CHECK(play.View().taken == taken + 1);
-		CHECK(play.Turn(kForward).play == Play::Taken);
+		CHECK(TakenInputs(play.Turn(kForward)));
 		CHECK(play.session.Frame() == 301);
 	}
 	SUBCASE("F7 goes back to the replay: it plays on from the moment taken as recorded, to its end")
 	{
 		play.Send(rt::Command::TakeoverSecondary);
-		CHECK(play.Turn().play == Play::Hold);
+		CHECK(std::holds_alternative<turn::Hold>(play.Turn()));
 		CHECK(play.session.Frame() == 300);
 		CHECK(play.View().takeover == Phase::Off);
 		CHECK_FALSE(adapter::PlaybackTakenOver());
-		CHECK(play.Turn().play == Play::Recording);
+		CHECK(std::holds_alternative<turn::Recording>(play.Turn()));
 		play.PlayTo(kFrames);
 		CHECK_FALSE(play.session.Failed());
 		const nlohmann::json status = play.Status();
@@ -217,22 +222,22 @@ TEST_CASE("F8 changes what the other fighter does in any phase, and the dummy ho
 	CHECK(play.View().takeover == Phase::Off);
 	play.Send(rt::Command::TakeoverPrimary);
 	const adapter::PlaybackTurn standing = play.Turn();
-	REQUIRE(standing.play == Play::Taken);
-	CHECK(standing.inputs.p[1] == 0);
+	REQUIRE(TakenInputs(standing));
+	CHECK(TakenInputs(standing)->p[1] == 0);
 	// Player 2 holds away from player 1, in SFV's screen directions (mod/GameInput.hxx).
 	const auto away = [&] { return play.game.X(1) > play.game.X(0) ? mod::input::kRight : mod::input::kLeft; };
 	play.Send(rt::Command::TakeoverOther);
 	const PackedInput blockAway = away();
 	const adapter::PlaybackTurn blocking = play.Turn();
 	CHECK(play.View().plan.other == Other::Block);
-	REQUIRE(blocking.play == Play::Taken);
-	CHECK(blocking.inputs.p[1] == blockAway);
+	REQUIRE(TakenInputs(blocking));
+	CHECK(TakenInputs(blocking)->p[1] == blockAway);
 	play.Send(rt::Command::TakeoverOther);
 	const PackedInput lowAway = away();
 	const adapter::PlaybackTurn low = play.Turn();
 	CHECK(play.View().plan.other == Other::LowBlock);
-	REQUIRE(low.play == Play::Taken);
-	CHECK(low.inputs.p[1] == (lowAway | mod::input::kDown));
+	REQUIRE(TakenInputs(low));
+	CHECK(TakenInputs(low)->p[1] == (lowAway | mod::input::kDown));
 	CHECK(play.Status()["takeover"]["other"] == (int)Other::LowBlock);
 }
 
@@ -254,7 +259,7 @@ TEST_CASE("the strip shows no seeks while a fighter is taken, and the loop is ba
 	CHECK_FALSE(play.View().seek.offered);
 	CHECK(play.View().seek.loop == rt::LoopPhase::Off);
 	// The takeover plays on past the loop's B: nothing goes back to A.
-	for (int i = 0; i < 60; i++) REQUIRE(play.Turn(kForward).play == Play::Taken);
+	for (int i = 0; i < 60; i++) REQUIRE(TakenInputs(play.Turn(kForward)));
 	CHECK(play.session.Frame() == taken + 61);
 	play.Send(rt::Command::TakeoverSecondary);
 	play.Turn();
@@ -268,11 +273,11 @@ TEST_CASE("a takeover's round's end holds the battle until Retry or Back to the 
 	Playback play;
 	play.PlayTo(kIgnoreFrom - 20);
 	play.Send(rt::Command::TakeoverPrimary);
-	for (int i = 0; i < 20; i++) REQUIRE(play.Turn(kForward).play == Play::Taken);
+	for (int i = 0; i < 20; i++) REQUIRE(TakenInputs(play.Turn(kForward)));
 	// The battle reads no inputs from here: the round is over, and the battle holds.
-	CHECK(play.Turn(kForward).play == Play::Hold);
+	CHECK(std::holds_alternative<turn::Hold>(play.Turn(kForward)));
 	CHECK(play.View().takeover == Phase::RoundOver);
-	for (int i = 0; i < 5; i++) CHECK(play.Turn().play == Play::Hold);
+	for (int i = 0; i < 5; i++) CHECK(std::holds_alternative<turn::Hold>(play.Turn()));
 	CHECK(play.session.Frame() == kIgnoreFrom);
 	CHECK(adapter::PlaybackTakenOver());
 	// F6 retries.
@@ -280,7 +285,7 @@ TEST_CASE("a takeover's round's end holds the battle until Retry or Back to the 
 	play.Turn();
 	CHECK(play.View().takeover == Phase::Playing);
 	CHECK(play.session.Frame() == kIgnoreFrom - 20);
-	CHECK(play.Turn(kForward).play == Play::Taken);
+	CHECK(TakenInputs(play.Turn(kForward)));
 }
 
 TEST_CASE("checkpoints are compared only while the recording plays, and a takeover's frames move the clock only")

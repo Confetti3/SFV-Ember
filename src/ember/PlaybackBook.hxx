@@ -52,12 +52,11 @@ public:
 	void Start(std::shared_ptr<const replay::Replay> replay);
 	bool Active() const { return replay_ != nullptr; }
 
-	// The frame `frame` was played: whether it read inputs and the game's number.
-	void NoteFrame(int frame, bool fight, unsigned game);
-	// A frame a takeover played (core/PlaybackTakeover.hxx), not the
-	// recording's: the clock and the frames played in all move on; how far
-	// into the recording the playback has been does not.
-	void NoteTakenFrame(bool fight, unsigned game);
+	// The frame `frame` was played: whether it read inputs, the game's number,
+	// and whether it was the recording's. A takeover's frame (not the
+	// recording's: core/PlaybackTakeover.hxx) moves the clock and the frames
+	// played in all on, not how far into the recording the playback has been.
+	void NoteFrame(int frame, bool fight, unsigned game, bool onRecording);
 	// The playback was put back at the start of `frame`, in the game that began at `from`.
 	void NoteSeek(int frame, int from);
 

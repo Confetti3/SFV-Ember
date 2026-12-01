@@ -13,8 +13,10 @@
 
 namespace sfve {
 
-RollbackSession::StepResult RollbackSession::StepWatched(const std::function<void(const FrameInputs&)>* onHeld, const FrameInputs* taken)
+RollbackSession::StepResult RollbackSession::StepWatched(const WatchedFrame& next)
 {
+	const HoldNext* hold = std::get_if<HoldNext>(&next);
+	const GivenFrame* given = std::get_if<GivenFrame>(&next);
 	FrameInputs inputs;
 	if (replaying_) {
 		// The recording's frame, in place of P1's stream.
@@ -27,13 +29,13 @@ RollbackSession::StepResult RollbackSession::StepWatched(const std::function<voi
 			HashLagged();
 			return StepResult::Waiting;
 		}
-		if (lagged_ && onHeld) {
+		if (lagged_ && hold) {
 			Fail("a lagged replay cannot hold the game");
 			return StepResult::Failed;
 		}
 		// A takeover's frame plays its own inputs; the recording's are checked against the game.
-		if (taken) inputs = *taken;
-		else if (!ReplayInputs(onHeld != nullptr, &inputs)) return StepResult::Failed;
+		if (given) inputs = given->inputs;
+		else if (!ReplayInputs(hold != nullptr, &inputs)) return StepResult::Failed;
 	} else {
 		ActiveScope active(this);
 		ggpo_idle(session_, 0);
@@ -71,14 +73,14 @@ RollbackSession::StepResult RollbackSession::StepWatched(const std::function<voi
 		watchedStartHashed_ = true;
 		HashWatched(frame_);
 	}
-	if (onHeld) {
+	if (hold) {
 		if (!holding_) {
 			holding_ = true;
 			heldFrom_ = frame_;
 			CoreLog("session: holding the game from frame %d", frame_);
 		}
 		Report(inputs, RecordedFrame::kHeld);
-		(*onHeld)(inputs);
+		hold->onInputs(inputs);
 		stats_.heldFrames++;
 	} else {
 		if (holding_) {

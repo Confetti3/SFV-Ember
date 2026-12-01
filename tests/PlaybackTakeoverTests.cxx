@@ -1,27 +1,31 @@
-// Replay takeover over a playback (core/PlaybackTakeover.hxx), on MockFighter:
-// what a takeover's frames play by its plan (the player's pad on the side
-// taken; on the other the recording's, or the dummy's by which way it faces),
-// which steps act in which phase, a takeover that leaves the recording and
-// plays past its end, Retry and Back to the replay putting the moment taken
-// back exactly, and a round's end holding the takeover.
+// Replay takeover in SFV's core, on MockFighter: what a taken frame plays
+// (core/PlaybackTakeover.hxx: the player's pad on the side taken; on the other
+// the recording's round taken, or the dummy by where the fighters stand), and
+// the session and the seeker under a takeover: the moment kept and put back
+// exactly (ReplaySeeker::Keep, PutBackKept), and the frames played on given
+// inputs off the recording (RollbackSession::StepTaken, OffRecording), which
+// are no checkpoints and leave no snapshot, past the recording's end too,
+// until a state put back brings the recording and its checks back. The
+// takeover's phases are the library's takeover::Machine (ReplayTakeoverTest),
+// which SFV's playback runs (SfvTakeoverTests).
 
 #include <doctest/doctest.h>
 
 #include "TestInputs.hxx"
 #include "core/PlaybackTakeover.hxx"
+#include "core/ReplaySeeker.hxx"
 #include "core/RollbackSession.hxx"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using namespace sfve;
 using namespace sfve::testbed;
-using Acted = PlaybackTakeover::Acted;
-using Phase = PlaybackTakeover::Phase;
-using Step = PlaybackTakeover::Step;
 using Other = sf4e::takeover::Other;
+using Plan = sf4e::takeover::Plan;
 using StepResult = RollbackSession::StepResult;
 
 // Direction bits of no game's: the dummy's word is made of these alone.
@@ -29,14 +33,30 @@ constexpr sf4e::takeover::DirectionBits kDirections{0x100, 0x200, 0x400};
 // The recording: its battle reads no inputs in [kIgnoreFrom, kIgnoreTo), as a round's end.
 constexpr int kFrames = 900, kIgnoreFrom = 500, kIgnoreTo = 560;
 
-// A playback of a MockFighter recording with its takeover, driven as SFV's
-// playback and the netplay mode drive one (MockSight: where the mock's
-// fighters stand).
+Plan PlanOf(int side, Other other = Other::FollowReplay)
+{
+	Plan plan;
+	plan.side = side;
+	plan.other = other;
+	return plan;
+}
+
+// The player's own play on a taken frame: forward, punching now and then.
+PackedInput Pad(int frame)
+{
+	return PackedInput{kForward} | (frame % 7 == 0 ? PackedInput{kPunch} : PackedInput{0});
+}
+
+// A playback of a MockFighter recording, driven as the netplay mode drives
+// one: every frame offered to the seeker before it plays, the recording's
+// frames by Step and a takeover's by StepTaken.
 struct TakenPlayback {
 	MockFighter game;
 	RollbackSession session{game};
-	PlaybackTakeover takeover{kDirections};
+	ReplaySeeker seeker;
+	PlaybackTakeover taken{kDirections};
 	const ReplayFrames& recording;
+	std::vector<std::pair<int, uint64_t>> checkpoints; // each report
 
 	explicit TakenPlayback(const ReplayFrames& frames) : recording(frames)
 	{
@@ -45,26 +65,29 @@ struct TakenPlayback {
 		c.replay = &frames;
 		c.keepAllHashes = true;
 		c.hashEveryFrames = 1;
+		c.onCheckpoint = [this](int frame, uint64_t hash) { checkpoints.push_back({frame, hash}); };
 		std::string error;
 		REQUIRE_MESSAGE(session.Start(c, &error), error);
 	}
-	// The recording's own frames, up to `frame`.
 	void PlayTo(int frame)
 	{
-		while (session.Frame() < frame) REQUIRE(session.Step(0) == StepResult::Advanced);
+		while (session.Frame() < frame) {
+			seeker.Before(session, recording);
+			REQUIRE(session.Step(0) == StepResult::Advanced);
+		}
 	}
-	// A takeover's engine frame: its round's end, then its frame on `pad`.
-	// False when its round is over and nothing played.
-	bool PlayTaken(PackedInput pad)
+	// A takeover begins here: the seeker keeps the moment.
+	void Take()
 	{
-		const PlaybackTakeover::Sight sight = MockSight(game, pad);
-		takeover.EndRound(sight.fight);
-		if (takeover.GetPhase() != Phase::Playing) return false;
-		REQUIRE(session.StepTaken(takeover.Inputs(recording, session.Frame(), sight)) == StepResult::Advanced);
-		return true;
+		REQUIRE(seeker.Keep(session));
+		taken.Begin(recording, seeker.KeptFrame());
 	}
-	// A step acted on with what the playback knows here: a take only in the fight.
-	Acted Act(Step step) { return takeover.Act(step, session, recording, game.InputsMatter()); }
+	// One taken frame, `pad` the player's under `plan`.
+	void PlayTaken(const Plan& plan, PackedInput pad)
+	{
+		seeker.Before(session, recording);
+		REQUIRE(session.StepTaken(taken.Inputs(plan, recording, session.Frame(), MockSight(game, pad))) == StepResult::Advanced);
+	}
 	uint64_t Live() const { return session.Layout().HashLive(HashScope::Peers); }
 	uint64_t HashAt(int frame) const
 	{
@@ -74,120 +97,60 @@ struct TakenPlayback {
 	}
 };
 
-// The player's own play on a takeover's frame: forward, punching now and then.
-PackedInput Pad(int frame)
-{
-	return PackedInput{kForward} | (frame % 7 == 0 ? PackedInput{kPunch} : PackedInput{0});
-}
-
-TEST_CASE("a takeover's frames play the player's pad on the side taken, and the recording or the dummy on the other")
+TEST_CASE("a taken frame plays the player's pad on the side taken, and the recording's round or the dummy on the other")
 {
 	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
-	TakenPlayback play(recording);
-	play.PlayTo(300);
+	PlaybackTakeover taken{kDirections};
+	CHECK(taken.From() == -1);
+	taken.Begin(recording, 300);
+	CHECK(taken.From() == 300);
 	PlaybackTakeover::Sight sight;
 	sight.pad = kPunch;
 	SUBCASE("player 1 taken")
 	{
-		REQUIRE(play.Act(Step::TakePlayer1) == Acted::Took);
-		CHECK(play.takeover.GetPlan().side == 0);
-		CHECK(play.takeover.GetPlan().other == Other::FollowReplay);
 		// Followed: player 2 plays the recording's input, through the end of the round taken.
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[0] == kPunch);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == recording[300].inputs.p[1]);
-		CHECK(play.takeover.Inputs(recording, 301, sight).p[1] == recording[301].inputs.p[1]);
-		CHECK(play.takeover.Inputs(recording, kIgnoreFrom - 1, sight).p[1] == recording[(size_t)kIgnoreFrom - 1].inputs.p[1]);
-		// Nothing from its end on: where the recording's round was over, the recording's next
-		// round (its fight frames again), and past the recording's end.
-		CHECK(play.takeover.Inputs(recording, kIgnoreFrom + 10, sight).p[1] == 0);
+		const auto inputs = [&](int frame, Other other = Other::FollowReplay) { return taken.Inputs(PlanOf(0, other), recording, frame, sight); };
+		CHECK(inputs(300).p[0] == kPunch);
+		CHECK(inputs(300).p[1] == recording[300].inputs.p[1]);
+		CHECK(inputs(301).p[1] == recording[301].inputs.p[1]);
+		CHECK(inputs(kIgnoreFrom - 1).p[1] == recording[(size_t)kIgnoreFrom - 1].inputs.p[1]);
+		// Nothing from its end on: where the recording's round was over, the
+		// recording's next round (its fight frames again), and past its end.
+		CHECK(inputs(kIgnoreFrom + 10).p[1] == 0);
 		int next = kIgnoreTo;
 		while (next < kFrames && recording[(size_t)next].inputs.p[1] == 0) next++;
 		REQUIRE(next < kFrames);
 		REQUIRE(recording[(size_t)next].Fight());
-		CHECK(play.takeover.Inputs(recording, next, sight).p[1] == 0);
-		CHECK(play.takeover.Inputs(recording, kFrames + 40, sight).p[1] == 0);
-		// The dummy stands, then holds away from the player's fighter, low or not, by where they stand.
-		CHECK(play.Act(Step::CycleOther) == Acted::None);
-		CHECK(play.takeover.GetPlan().other == Other::Stand);
+		CHECK(inputs(next).p[1] == 0);
+		CHECK(inputs(kFrames + 40).p[1] == 0);
+		// The dummy stands, or holds away from the player's fighter, low or not, by where they stand.
 		sight.stageX[0] = -100.f;
 		sight.stageX[1] = 200.f; // the dummy stands to the player's right
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == 0);
-		play.Act(Step::CycleOther);
-		CHECK(play.takeover.GetPlan().other == Other::Block);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == kDirections.right);
+		CHECK(inputs(300, Other::Stand).p[1] == 0);
+		CHECK(inputs(300, Other::Block).p[1] == kDirections.right);
+		CHECK(inputs(300, Other::LowBlock).p[1] == (kDirections.right | kDirections.down));
 		sight.stageX[1] = -300.f; // crossed over: to the player's left
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == kDirections.left);
-		play.Act(Step::CycleOther);
-		CHECK(play.takeover.GetPlan().other == Other::LowBlock);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == (kDirections.left | kDirections.down));
-		// One that cannot tell where the player's fighter stands stands; the player's pad is theirs whatever it does.
+		CHECK(inputs(300, Other::Block).p[1] == kDirections.left);
+		CHECK(inputs(300, Other::LowBlock).p[1] == (kDirections.left | kDirections.down));
+		// One that cannot tell where the player's fighter stands stands; the
+		// player's pad is theirs whatever it does, and the followed recording needs no place.
 		sight.stageX[0].reset();
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == 0);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[0] == kPunch);
-		// ...and the followed recording needs no place.
-		play.Act(Step::CycleOther);
-		CHECK(play.takeover.GetPlan().other == Other::FollowReplay);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == recording[300].inputs.p[1]);
+		CHECK(inputs(300, Other::Block).p[1] == 0);
+		CHECK(inputs(300, Other::Block).p[0] == kPunch);
+		CHECK(inputs(300).p[1] == recording[300].inputs.p[1]);
 	}
 	SUBCASE("player 2 taken")
 	{
-		REQUIRE(play.Act(Step::TakePlayer2) == Acted::Took);
-		CHECK(play.takeover.GetPlan().side == 1);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == kPunch);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[0] == recording[300].inputs.p[0]);
-		play.Act(Step::CycleOther);
-		play.Act(Step::CycleOther);
-		REQUIRE(play.takeover.GetPlan().other == Other::Block);
+		CHECK(taken.Inputs(PlanOf(1), recording, 300, sight).p[1] == kPunch);
+		CHECK(taken.Inputs(PlanOf(1), recording, 300, sight).p[0] == recording[300].inputs.p[0]);
 		sight.stageX[0] = -100.f; // the dummy stands to the player's left
 		sight.stageX[1] = 200.f;
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[0] == kDirections.left);
-		CHECK(play.takeover.Inputs(recording, 300, sight).p[1] == kPunch);
+		CHECK(taken.Inputs(PlanOf(1, Other::Block), recording, 300, sight).p[0] == kDirections.left);
+		CHECK(taken.Inputs(PlanOf(1, Other::Block), recording, 300, sight).p[1] == kPunch);
 	}
 }
 
-TEST_CASE("a take begins only in the fight with a state to put back, and each step acts only in its phase")
-{
-	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
-	TakenPlayback play(recording);
-	// The recording's round is over here: no take.
-	play.PlayTo(kIgnoreFrom + 5);
-	REQUIRE_FALSE(play.game.InputsMatter());
-	CHECK(play.Act(Step::TakePlayer1) == Acted::Refused);
-	CHECK(play.takeover.GetPhase() == Phase::Off);
-	CHECK(play.takeover.KeptFrame() == -1);
-	// Nor where no state can be put back (a held frame, a test's lagged or checked playback).
-	play.PlayTo(600);
-	CHECK(play.takeover.Act(Step::TakePlayer1, play.session, recording, false) == Acted::Refused);
-	// Nothing to retry or go back to before a take; the other fighter's choice is any phase's.
-	CHECK(play.Act(Step::Retry) == Acted::None);
-	CHECK(play.Act(Step::BackToReplay) == Acted::None);
-	CHECK(play.Act(Step::CycleOther) == Acted::None);
-	CHECK(play.takeover.GetPlan().other == Other::Stand);
-	CHECK(play.session.Frame() == 600);
-	// Taken: a second take takes nothing, and a round goes on while its battle reads inputs.
-	CHECK(play.Act(Step::TakePlayer2) == Acted::Took);
-	CHECK(play.takeover.KeptFrame() == 600);
-	CHECK(play.Act(Step::TakePlayer1) == Acted::None);
-	CHECK(play.takeover.GetPlan().side == 1);
-	CHECK_FALSE(play.takeover.EndRound(true));
-	CHECK(play.takeover.GetPhase() == Phase::Playing);
-	// Reset: nothing taken or kept, and the other fighter follows the replay again.
-	play.takeover.Reset();
-	CHECK(play.takeover.GetPhase() == Phase::Off);
-	CHECK(play.takeover.KeptFrame() == -1);
-	CHECK(play.takeover.GetPlan().other == Other::FollowReplay);
-	CHECK_FALSE(play.takeover.EndRound(false));
-	// A game the layout no longer describes is not kept.
-	play.game.FailState();
-	CHECK(play.Act(Step::TakePlayer1) == Acted::Refused);
-	CHECK(play.takeover.KeptFrame() == -1);
-	// A session that plays no replay plays no taken frame.
-	MockFighter idle;
-	RollbackSession none(idle);
-	CHECK(none.StepTaken(FrameInputs{}) == StepResult::NoSession);
-}
-
-TEST_CASE("Retry puts the moment taken back exactly; Back to the replay plays the recording on from it")
+TEST_CASE("the moment kept is put back exactly: Retry plays the same again, Back to the replay the recording on")
 {
 	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
 	// The recording played straight: every frame's hash.
@@ -202,83 +165,86 @@ TEST_CASE("Retry puts the moment taken back exactly; Back to the replay plays th
 	play.PlayTo(kTaken);
 	const uint64_t moment = play.Live();
 	CHECK(moment == recorded[kTaken]);
-	REQUIRE(play.Act(Step::TakePlayer1) == Acted::Took);
+	play.Take();
+	CHECK(play.seeker.KeptFrame() == kTaken);
+	CHECK_FALSE(play.session.OffRecording());
+	const size_t snapshots = play.seeker.Taken();
+	const size_t reports = play.checkpoints.size();
 	// The player's own play: the battle leaves the recording, and the session plays on.
 	std::vector<uint64_t> taken;
 	for (int f = kTaken; f < kTaken + kPlayed; f++) {
-		REQUIRE(play.PlayTaken(Pad(f)));
+		play.PlayTaken(PlanOf(0), Pad(f));
 		taken.push_back(play.HashAt(f + 1));
 	}
-	CHECK(play.session.Frame() == kTaken + kPlayed);
+	CHECK(play.session.OffRecording());
 	CHECK_FALSE(play.session.Failed());
 	CHECK(taken.back() != recorded[kTaken + kPlayed]);
+	// Off the recording no frame is a checkpoint of the match, and no snapshot
+	// is taken, though checkpoints' frames and a snapshot's (240) went by.
+	CHECK(play.checkpoints.size() == reports);
+	CHECK(play.seeker.Taken() == snapshots);
 	SUBCASE("Retry: the same moment, and the same play from it the same states")
 	{
-		CHECK(play.Act(Step::Retry) == Acted::PutBack);
-		CHECK(play.takeover.GetPhase() == Phase::Playing);
+		CHECK(play.seeker.PutBackKept(play.session) == kTaken);
+		CHECK_FALSE(play.session.OffRecording());
 		CHECK(play.session.Frame() == kTaken);
 		CHECK(play.Live() == moment);
 		for (int f = kTaken; f < kTaken + kPlayed; f++) {
-			REQUIRE(play.PlayTaken(Pad(f)));
+			play.PlayTaken(PlanOf(0), Pad(f));
 			CHECK(play.HashAt(f + 1) == taken[(size_t)(f - kTaken)]);
 		}
 	}
-	SUBCASE("Back to the replay: the same moment, and the recording's states from it to its end")
+	SUBCASE("Back to the replay: the same moment, and the recording's states, checkpoints and snapshots from it to its end")
 	{
-		CHECK(play.Act(Step::BackToReplay) == Acted::PutBack);
-		CHECK(play.takeover.GetPhase() == Phase::Off);
-		CHECK(play.session.Frame() == kTaken);
+		CHECK(play.seeker.PutBackKept(play.session) == kTaken);
+		CHECK_FALSE(play.session.OffRecording());
 		CHECK(play.Live() == moment);
 		play.PlayTo(kFrames);
 		CHECK_FALSE(play.session.Failed());
 		for (int f = kTaken + 1; f <= kFrames; f++) CHECK(play.HashAt(f) == recorded[(size_t)f]);
+		CHECK(play.checkpoints.size() > reports);
+		for (size_t i = reports; i < play.checkpoints.size(); i++) {
+			CHECK(play.checkpoints[i].second == recorded[(size_t)play.checkpoints[i].first]);
+		}
+		CHECK(play.seeker.Taken() > snapshots);
 	}
 }
 
-TEST_CASE("a takeover's round ends where its battle reads no inputs, and holds there until Retry or Back")
+TEST_CASE("no moment is kept off the recording, nor of a game the layout no longer describes")
 {
 	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
 	TakenPlayback play(recording);
-	play.PlayTo(kIgnoreFrom - 30);
-	const uint64_t moment = play.Live();
-	REQUIRE(play.Act(Step::TakePlayer2) == Acted::Took);
-	int played = 0;
-	while (play.PlayTaken(Pad(play.session.Frame()))) played++;
-	// The battle reads no inputs from kIgnoreFrom: the round is over there, and the battle holds.
-	CHECK(played == 30);
-	CHECK(play.takeover.GetPhase() == Phase::RoundOver);
-	CHECK(play.session.Frame() == kIgnoreFrom);
-	CHECK_FALSE(play.PlayTaken(Pad(0)));
-	CHECK_FALSE(play.takeover.EndRound(false));
-	CHECK(play.session.Frame() == kIgnoreFrom);
-	SUBCASE("Retry plays the round again from the moment taken")
-	{
-		CHECK(play.Act(Step::Retry) == Acted::PutBack);
-		CHECK(play.takeover.GetPhase() == Phase::Playing);
-		CHECK(play.session.Frame() == kIgnoreFrom - 30);
-		CHECK(play.Live() == moment);
-		CHECK(play.PlayTaken(Pad(0)));
-	}
-	SUBCASE("Back to the replay plays the recording on from it")
-	{
-		CHECK(play.Act(Step::BackToReplay) == Acted::PutBack);
-		CHECK(play.takeover.GetPhase() == Phase::Off);
-		play.PlayTo(kFrames);
-		CHECK_FALSE(play.session.Failed());
-	}
+	play.PlayTo(300);
+	// Nothing kept, nothing to put back.
+	CHECK(play.seeker.KeptFrame() == -1);
+	CHECK(play.seeker.PutBackKept(play.session) == -1);
+	CHECK(play.session.Frame() == 300);
+	play.Take();
+	play.PlayTaken(PlanOf(1), 0);
+	CHECK_FALSE(play.seeker.Keep(play.session));
+	CHECK(play.seeker.KeptFrame() == 300);
+	CHECK(play.seeker.PutBackKept(play.session) == 300);
+	play.game.FailState();
+	CHECK_FALSE(play.seeker.Keep(play.session));
+	play.seeker.Reset();
+	CHECK(play.seeker.KeptFrame() == -1);
+	// A session that plays no replay plays no taken frame.
+	MockFighter idle;
+	RollbackSession none(idle);
+	CHECK(none.StepTaken(FrameInputs{}) == StepResult::NoSession);
+	CHECK_FALSE(none.OffRecording());
 }
 
-TEST_CASE("a takeover plays on past the recording's end, and Back to the replay checks the recording again")
+TEST_CASE("a takeover plays on past the recording's end, and the moment put back brings the recording's checks back")
 {
 	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
 	TakenPlayback play(recording);
 	play.PlayTo(kFrames - 20);
-	REQUIRE(play.Act(Step::TakePlayer1) == Acted::Took);
-	for (int f = 0; f < 60; f++) REQUIRE(play.PlayTaken(Pad(f)));
+	play.Take();
+	for (int f = 0; f < 60; f++) play.PlayTaken(PlanOf(0), Pad(f));
 	CHECK(play.session.Frame() == kFrames + 40);
 	CHECK_FALSE(play.session.Failed());
-	// Back: the recording's frames from the moment taken, and its end is the end again.
-	CHECK(play.Act(Step::BackToReplay) == Acted::PutBack);
+	CHECK(play.seeker.PutBackKept(play.session) == kFrames - 20);
 	play.PlayTo(kFrames);
 	CHECK(play.session.Step(0) == StepResult::Failed);
 	CHECK(play.session.FailureReason().find("the replay ends") != std::string::npos);

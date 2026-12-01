@@ -59,7 +59,7 @@ void RollbackSession::HashPending(Slot& slot)
 void RollbackSession::RecordHash(int frame, const uint8_t* bytes, long long copyTicks)
 {
 	StateLayout& layout = game_->Layout();
-	const bool checkpoint = frame % kCheckpointInterval == 0;
+	const bool checkpoint = frame % kCheckpointInterval == 0 && !offRecording_;
 	// A checkpoint's bytes are kept (CheckpointState), in the oldest of the
 	// kept states (an empty one first) unless this frame's own (saved again
 	// after a rollback) is there. A save with no copy has its state copied

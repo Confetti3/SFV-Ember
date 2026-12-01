@@ -48,6 +48,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <variant>
 
 namespace sfve::adapter {
 
@@ -77,47 +78,48 @@ std::filesystem::path SaveReplay(replay::Replay replay);
 // The battle a replay's launch loaded binds: the replay armed by Watch now,
 // once; null when none is armed.
 std::shared_ptr<const replay::Replay> TakeArmedReplay();
-// What the playback asks of one engine frame of its battle.
-struct PlaybackTurn {
-	enum class Play : std::uint8_t {
-		// Nothing: paused but for a step, a slower speed's held call, a
-		// takeover's round over, or a state just put back.
-		Hold,
-		// One frame of the recording, by the transport.
-		Recording,
-		// One frame of a takeover, on `inputs` in place of the recording's
-		// (RollbackSession::StepTaken); its state is no seek's to take.
-		Taken,
-		// A seek on its way: play on to `goal`, at most
-		// sf4e::replaytransport::kMostSeekFrames updates this engine frame.
-		Seek,
-	};
-	Play play = Play::Recording;
-	FrameInputs inputs; // Taken's
-	int goal = -1;      // Seek's
+// What the playback asks of one engine frame of its battle (PlaybackTurnFor).
+namespace turn {
+// Nothing: paused but for a step, a slower speed's held call, a takeover's
+// round over, or its moment just put back.
+struct Hold {};
+// One frame of the recording, by the transport.
+struct Recording {};
+// One frame of a takeover, on these inputs in place of the recording's
+// (RollbackSession::StepTaken).
+struct Taken {
+	FrameInputs inputs;
 };
+// A seek on its way: play on to `goal`, at most
+// sf4e::replaytransport::kMostSeekFrames updates this engine frame.
+struct Seek {
+	int goal = 0;
+};
+} // namespace turn
+using PlaybackTurn = std::variant<turn::Hold, turn::Recording, turn::Taken, turn::Seek>;
 // Each engine frame of the replay's battle, before its update: the
 // transport's, the seeks' and the takeover's commands since the last, the
-// loop, and a takeover's round's end, taken against what the driver says of
-// the game (`ground`, from `seeker` over `session`, and `sight`); what to do
-// now. The states a seek or a takeover puts back are put back here, on
-// `session`: a seek that goes back puts back the state nearest before its
-// frame (ReplaySeeker::Restore) and plays on to it; a takeover's Retry or
-// Back to the replay puts back the moment taken (PlaybackTakeover::Act) and
-// holds, as `ground` and `sight` were of the state before.
-PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, const SeekGround& ground,
-	const PlaybackTakeover::Sight& sight);
+// loop, and a takeover's round's end, taken against where the playback stands
+// (ReplaySeeker::Ground over `session`; `diagnostics`: a test's lagged or
+// rollback-checked playback, which never seeks nor is taken over) and what
+// the driver sees of the game (`sight`); what to do now. The states a seek or
+// a takeover goes back to are put back here, by `seeker` on `session`: a seek
+// that goes back puts back the state nearest before its frame and plays on to
+// it; a takeover's Retry or Back to the replay puts back the moment taken and
+// holds, as `sight` was of the state before.
+PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, bool diagnostics, const PlaybackTakeover::Sight& sight);
 // The player asked to stop watching (View, but while a fighter is taken, when
 // it is Back's gesture; Esc; or the pipe): true once. It ends any takeover.
 bool TakePlaybackStop();
 // After each frame the replay's battle played, `frame` the session's number
-// for it: whether it read the inputs (a fight frame) and the game's number in
-// the battle, for the strip's round and clock. A takeover's frames move the
-// clock, not how far into the recording the playback has been.
-void NotePlaybackFrame(int frame, bool fight, unsigned game);
+// for it: whether it read the inputs (a fight frame), whether it was the
+// recording's (a takeover's is not: RollbackSession::OffRecording) and the
+// game's number in the battle, for the strip's round and clock. A takeover's
+// frames move the clock, not how far into the recording the playback has been.
+void NotePlaybackFrame(int frame, bool fight, bool onRecording, unsigned game);
 // A checkpoint the playback reached, compared with the recording's by its
 // frame id: one reached again after a seek is compared again, and counts once.
-// Not while a takeover plays: its states are not the recording's.
+// A takeover's frames are none (RollbackSession::OffRecording).
 void NotePlaybackCheckpoint(int frame, std::uint64_t hash);
 // The playback's start state before its first frame, compared with the
 // state P1's copy started the recorded battle from (the header's startHash,

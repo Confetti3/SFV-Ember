@@ -81,6 +81,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace sfve {
@@ -237,12 +238,18 @@ public:
 	StepResult StepHeld(PackedInput localInput, const std::function<void(const FrameInputs&)>& onInputs);
 	// A replay's next frame (Config::replay) played with `inputs` in place of
 	// the recording's: a player has taken a fighter over (core/
-	// PlaybackTakeover.hxx), so the battle is no longer the recorded one, and
-	// neither the frame's kind nor the recording's end is checked. Otherwise
-	// as Step: the frame given (GivenInputs), reported and hashed. NoSession
-	// for a session that plays no plain replay (a lagged or rollback-checked
-	// one plays its recording's own inputs).
+	// PlaybackTakeover.hxx), so the battle is no longer the recorded one
+	// (OffRecording), and neither the frame's kind nor the recording's end is
+	// checked. Otherwise as Step: the frame given (GivenInputs), reported and
+	// hashed. NoSession for a session that plays no plain replay (a lagged or
+	// rollback-checked one plays its recording's own inputs).
 	StepResult StepTaken(const FrameInputs& inputs);
+	// A replay's battle is no longer the recorded one: a frame was played on
+	// given inputs (StepTaken) since the last state put back (RestoreReplay,
+	// whose states are all the recording's). Its frames are no checkpoints of
+	// the match (RecordHash), and no state of theirs is kept for a seek
+	// (ReplaySeeker).
+	bool OffRecording() const { return offRecording_; }
 	// The frames StepHeld played since the hold began (0 when not holding).
 	int HeldFrames() const { return holding_ ? frame_ - heldFrom_ : 0; }
 	// Only pumps the network (a frame the host holds back still has to
@@ -258,8 +265,9 @@ public:
 	// defined): `state`, a StateLayout::SaveTo taken at the start of `frame`
 	// by this playback, is put back as a rollback's load does it (LoadFrom,
 	// then the game's post-restore callbacks), and the next Step plays
-	// `frame`. False with nothing changed for a replay that is not a plain
-	// one (a lagged or rollback-checked one) or while the game is held; false
+	// `frame`, on the recording (OffRecording is false again). False with
+	// nothing changed for a replay that is not a plain one (a lagged or
+	// rollback-checked one) or while the game is held; false
 	// with the session failed when the game could not take the state back,
 	// or when the game no longer is what the layout describes (checked before
 	// a byte is written, as a rollback's load does).
@@ -397,8 +405,10 @@ private:
 	// refusedSave_ then.
 	Slot* Save(int frame);
 	// The hash of `frame`'s state, kept for HashAt, and at a checkpoint its
-	// regions' hashes, its bytes (CheckpointState) and the checkpoint's log
-	// line (with the copy's time, `copyTicks` of QueryPerformanceCounter).
+	// regions' hashes, its bytes (CheckpointState), its report
+	// (Config::onCheckpoint) and the checkpoint's log line (with the copy's
+	// time, `copyTicks` of QueryPerformanceCounter). Off the recording
+	// (OffRecording) no frame is a checkpoint of the match.
 	// `bytes` is its save, laid out by StateLayout::SaveTo, or null when the
 	// live state is that frame's and its save kept no copy.
 	void RecordHash(int frame, const uint8_t* bytes, long long copyTicks);
@@ -440,11 +450,19 @@ private:
 	bool ReplayInputs(bool held, FrameInputs* inputs);
 	void Event(const GGPOEvent& info);
 
-	// A watcher's frame: the next one P1 streamed, run (or, `onHeld`, held
-	// with its inputs), and its state hashed as the fighters hash theirs. A
-	// replay's `taken` frame (StepTaken) runs those inputs in place of the
-	// recording's, unchecked.
-	StepResult StepWatched(const std::function<void(const FrameInputs&)>* onHeld, const FrameInputs* taken);
+	// What a watcher's frame plays: the next frame (P1's stream's, or the
+	// replay's), run or held with its inputs (StepHeld), or a replay's frame
+	// on inputs given in place of the recording's (StepTaken).
+	struct RunNext {};
+	struct HoldNext {
+		const std::function<void(const FrameInputs&)>& onInputs;
+	};
+	struct GivenFrame {
+		FrameInputs inputs;
+	};
+	using WatchedFrame = std::variant<RunNext, HoldNext, GivenFrame>;
+	// A watcher's frame, and its state hashed as the fighters hash theirs.
+	StepResult StepWatched(const WatchedFrame& next);
 	// Step and StepHeld's bodies; the public ones count the Waiting results.
 	StepResult StepBody(PackedInput localInput);
 	StepResult StepHeldBody(PackedInput localInput, const std::function<void(const FrameInputs&)>& onInputs);
@@ -535,6 +553,7 @@ private:
 	bool keptForWatchers_ = false;
 	// A replay plays (Config::replay): Live with no GGPO session.
 	bool replaying_ = false;
+	bool offRecording_ = false; // OffRecording
 	// The replay's rollback checks (Config::replayCheckDistance), and the
 	// regions they have logged.
 	std::unique_ptr<SyncTester> replayCheck_;

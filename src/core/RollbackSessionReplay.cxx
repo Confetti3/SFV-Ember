@@ -15,7 +15,8 @@ namespace sfve {
 RollbackSession::StepResult RollbackSession::StepTaken(const FrameInputs& inputs)
 {
 	if (!replaying_ || lagged_ || replayCheck_) return failed_ ? StepResult::Failed : StepResult::NoSession;
-	return StepWatched(nullptr, &inputs);
+	offRecording_ = true;
+	return StepWatched(GivenFrame{inputs});
 }
 
 bool RollbackSession::ReplayInputs(bool held, FrameInputs* inputs)

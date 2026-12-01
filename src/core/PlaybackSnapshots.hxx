@@ -34,6 +34,13 @@ public:
 	struct Snapshot {
 		int frame = 0;
 		std::vector<uint8_t> bytes;
+		// The state at the start of frame `at`, from `layout`.
+		void Take(const StateLayout& layout, int at)
+		{
+			frame = at;
+			bytes.resize(layout.TotalSize());
+			layout.SaveTo(bytes.data());
+		}
 	};
 
 	explicit PlaybackSnapshots(size_t most = kMost, int spacing = kFirstSpacing) : most_(most < 2 ? 2 : most), firstSpacing_(spacing), spacing_(spacing) {}

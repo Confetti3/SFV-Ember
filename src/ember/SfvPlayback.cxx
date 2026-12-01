@@ -25,7 +25,9 @@ namespace {
 namespace fs = std::filesystem;
 namespace rt = sf4e::replaytransport;
 using mod::Log;
-using Phase = PlaybackTakeover::Phase;
+namespace takeover = sf4e::takeover;
+using takeover::Phase;
+using Acted = takeover::Machine::Acted;
 
 // Differences between checkpoints that are logged, as the log is not to fill when a playback is off the recording.
 constexpr int kMostLoggedDifferences = 8;
@@ -52,7 +54,10 @@ struct State {
 	SeekGround ground;
 	rt::SeekBounds bounds;
 	bool seekable = false;
-	PlaybackTakeover takeover{kDirections};
+	// A takeover: its phase and plan (the library's machine), and what its
+	// frames play (the round taken, the dummy's word).
+	sf4e::takeover::Machine takeover;
+	PlaybackTakeover taken{kDirections};
 	bool stopAsked = false;
 	int differenceLogs = 0;
 };
@@ -150,18 +155,18 @@ void TakeNumberedSeek(State& p, const PlaybackSeekAsk& ask)
 // (SF4's acts only in the fight, the game's own cadence running the rest),
 // and the takeover's while a player has a fighter, when the transport and the
 // seeks stand down.
-rt::Route RouteOf(const PlaybackTakeover& takeover)
+rt::Route RouteOf(const takeover::Machine& machine)
 {
-	return takeover.Taken() ? rt::Route::Takeover : rt::Route::Transport;
+	return machine.Taken() ? rt::Route::Takeover : rt::Route::Transport;
 }
 
 // Whether a command acts now (FateOf on SFV's route) or is dropped unseen.
 // SFV has no export and no pause menu over a replay (the context's defaults),
 // so its routes refuse nothing: a take outside the fight is the takeover's to
 // refuse.
-bool Acts(rt::Command command, const PlaybackTakeover& takeover)
+bool Acts(rt::Command command, const takeover::Machine& machine)
 {
-	return rt::FateOf(command, RouteOf(takeover), rt::Context{}) == rt::Fate::Take;
+	return rt::FateOf(command, RouteOf(machine), rt::Context{}) == rt::Fate::Take;
 }
 
 // The seeks the pipe asked for by number since the last frame, under this
@@ -180,33 +185,11 @@ void TakeNumberedSeeks(State& p)
 	}
 }
 
-// A takeover's command: its step in the phase it is taken in (StepOf), acted
-// on at once. A take is refused outside the fight and where no state can be
-// put back (`canTake`). True when the moment taken was put back.
-bool TakeTakeoverCommand(State& p, rt::Command command, RollbackSession& session, bool canTake)
-{
-	switch (p.takeover.Act(rt::StepOf(command, p.takeover.GetPhase()), session, p.playing->frames, canTake)) {
-	case PlaybackTakeover::Acted::None: return false;
-	case PlaybackTakeover::Acted::Refused:
-		p.view.refused++;
-		return false;
-	case PlaybackTakeover::Acted::Took:
-		Log("replays: takeover: player %d taken at frame %d", p.takeover.GetPlan().side + 1, p.takeover.KeptFrame());
-		return false;
-	case PlaybackTakeover::Acted::PutBack: break;
-	}
-	const int frame = p.takeover.KeptFrame();
-	Log("replays: takeover: %s at frame %d", p.takeover.Taken() ? "retry" : "back to the replay", frame);
-	// The clock is the recording's at the moment taken, as after a seek.
-	p.book.NoteSeek(frame, reach::SpanAt(p.playing->frames, frame).from);
-	ShowClock(p);
-	return true;
-}
-
-// The takeover's phase changed: the transport starts over (a takeover plays
-// at 1x, and the replay plays on at 1x after it), a seek on its way ends (a
-// takeover has the battle), and the other threads hear whether the pads and
-// the fight's keys are the fighter's (PlaybackTakenOver).
+// After each move of the takeover (its port's Entered): the transport starts
+// over (a takeover plays at 1x, and the replay plays on at 1x after it), a
+// seek on its way ends (a takeover has the battle), and the other threads
+// hear whether the pads and the fight's keys are the fighter's
+// (PlaybackTakenOver).
 void FollowTakeover(State& p)
 {
 	p.transport.Reset();
@@ -219,22 +202,71 @@ void FollowTakeover(State& p)
 // keys are its controls again while its battle goes back).
 void EndTakeover(State& p)
 {
-	p.takeover.Reset();
+	p.takeover.End();
 	p.view.takeover = p.takeover.GetPhase();
 	p.view.plan = p.takeover.GetPlan();
 	s_takenOver = false;
+}
+
+// SFV's side of a takeover (takeover::Port) for one engine frame: the seeker
+// keeps the moment the session stands at and puts it back; a take begins only
+// where `canTake` (the frame about to play reads the players' inputs, and a
+// state can be put back there); each move follows the takeover's phase
+// (FollowTakeover).
+class TakeoverPort final : public takeover::Port {
+public:
+	TakeoverPort(State& p, RollbackSession& session, ReplaySeeker& seeker, bool canTake)
+		: p_(p), session_(session), seeker_(seeker), canTake_(canTake)
+	{
+	}
+	bool Keep(int) override
+	{
+		if (!canTake_ || !seeker_.Keep(session_)) return false;
+		p_.taken.Begin(p_.playing->frames, seeker_.KeptFrame());
+		return true;
+	}
+	bool PutBack() override { return seeker_.PutBackKept(session_) >= 0; }
+	void Entered(Phase) override { FollowTakeover(p_); }
+
+private:
+	State& p_;
+	RollbackSession& session_;
+	ReplaySeeker& seeker_;
+	bool canTake_;
+};
+
+// A takeover's command: its step in the phase it is taken in (StepOf), acted
+// on at once over `port`. True when the takeover went back to its moment (or
+// lost it): this engine frame holds.
+bool TakeTakeoverCommand(State& p, rt::Command command, TakeoverPort& port)
+{
+	switch (p.takeover.Act(rt::StepOf(command, p.takeover.GetPhase()), port)) {
+	case Acted::None: return false;
+	case Acted::Refused:
+		p.view.refused++;
+		return false;
+	case Acted::Took:
+		Log("replays: takeover: player %d taken at frame %d", p.takeover.GetPlan().side + 1, p.taken.From());
+		return false;
+	case Acted::Lost:
+		Log("replays: takeover: the moment taken at frame %d could not be put back; the takeover is over", p.taken.From());
+		return true;
+	case Acted::PutBack: break;
+	}
+	const int from = p.taken.From();
+	Log("replays: takeover: %s at frame %d", p.takeover.Taken() ? "retry" : "back to the replay", from);
+	// The clock is the recording's at the moment taken, as after a seek.
+	p.book.NoteSeek(from, reach::SpanAt(p.playing->frames, from).from);
+	ShowClock(p);
+	return true;
 }
 
 // A takeover's engine frame: one battle frame at 1x on the takeover's inputs
 // while it plays, the session's next being `frame`; none once its round is over.
 PlaybackTurn TakeoverTurn(const State& p, int frame, const PlaybackTakeover::Sight& sight)
 {
-	PlaybackTurn turn;
-	turn.play = PlaybackTurn::Play::Hold;
-	if (p.takeover.GetPhase() != Phase::Playing) return turn;
-	turn.play = PlaybackTurn::Play::Taken;
-	turn.inputs = p.takeover.Inputs(p.playing->frames, frame, sight);
-	return turn;
+	if (p.takeover.GetPhase() != Phase::Playing) return turn::Hold{};
+	return turn::Taken{p.taken.Inputs(p.takeover.GetPlan(), p.playing->frames, frame, sight)};
 }
 
 // A seek that goes back puts back the state nearest before its frame
@@ -274,20 +306,14 @@ PlaybackTurn SeekTurn(State& p, RollbackSession& session, ReplaySeeker& seeker, 
 			Log("replays: the seek landed at frame %d (seek %u)", ground.frame, p.seek.Landed());
 		}
 	}
-	PlaybackTurn turn;
 	if (!p.seek.Seeking()) {
-		turn.play = p.transport.Hold() ? PlaybackTurn::Play::Hold : PlaybackTurn::Play::Recording;
-		return turn;
+		if (p.transport.Hold()) return turn::Hold{};
+		return turn::Recording{};
 	}
 	// Fast: a few engine frames of up to kMostSeekFrames updates, whatever the
 	// transport says; one that goes back puts its state back first.
-	if (p.seek.TakeRestore() && !RestoreForSeek(p, session, seeker)) {
-		turn.play = PlaybackTurn::Play::Hold;
-		return turn;
-	}
-	turn.play = PlaybackTurn::Play::Seek;
-	turn.goal = p.seek.Target();
-	return turn;
+	if (p.seek.TakeRestore() && !RestoreForSeek(p, session, seeker)) return turn::Hold{};
+	return turn::Seek{p.seek.Target()};
 }
 
 // What the strip shows of the transport, the seeks and the takeover after a
@@ -417,9 +443,9 @@ void StatusFields(nlohmann::json& out)
 	out["seeking"] = p.seek.Seeking();
 	// The takeover: its phase (0 off, 1 a fighter taken, 2 its round over), the side taken, what the other
 	// fighter does (0 follows the replay, 1 stands, 2 blocks, 3 blocks low) and the frame taken at (-1 before any).
-	const PlaybackTakeover::Plan& plan = p.takeover.GetPlan();
+	const takeover::Plan& plan = p.takeover.GetPlan();
 	out["takeover"] = {{"phase", (int)p.takeover.GetPhase()}, {"side", plan.side}, {"other", (int)plan.other},
-		{"frame", p.takeover.KeptFrame()}};
+		{"frame", p.taken.From()}};
 	out["furthest"] = p.book.Furthest();
 	out["frames"] = p.book.Played();
 	out["compared"] = p.book.CheckpointsCompared();
@@ -455,17 +481,17 @@ std::shared_ptr<const replay::Replay> TakeArmedReplay()
 	return p.playing;
 }
 
-PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, const SeekGround& ground,
-	const PlaybackTakeover::Sight& sight)
+PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, bool diagnostics, const PlaybackTakeover::Sight& sight)
 {
 	State& p = s_playback;
-	if (!p.playing) return {};
+	if (!p.playing) return turn::Recording{};
+	const SeekGround ground = seeker.Ground(session, p.playing->frames, diagnostics);
 	TakeGround(p, ground);
-	const Phase phase = p.takeover.GetPhase();
+	TakeoverPort port(p, session, seeker, sight.fight && ground.canRestore);
 	// A takeover's round is over once its battle reads no inputs (a knockout,
 	// the time): the battle holds there. Before the commands, so that a Retry
 	// or a Back to the replay asked now acts on it.
-	if (p.takeover.EndRound(sight.fight)) Log("replays: takeover: the round is over at frame %d", ground.frame);
+	if (p.takeover.EndRound(sight.fight, port)) Log("replays: takeover: the round is over at frame %d", ground.frame);
 	// What the player asked since the last frame, in the order they asked it.
 	bool putBack = false;
 	for (const auto& entry : s_commands.Take(p.view.session)) {
@@ -476,7 +502,7 @@ PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, con
 		case rt::Kind::Transport: p.transport.Apply(entry.command); break;
 		case rt::Kind::Seek: TakeSeekCommand(p, entry.command); break;
 		case rt::Kind::Takeover:
-			if (TakeTakeoverCommand(p, entry.command, session, sight.fight && ground.canRestore)) putBack = true;
+			if (TakeTakeoverCommand(p, entry.command, port)) putBack = true;
 			break;
 		// SFV draws no frame meter or input lanes over a replay.
 		case rt::Kind::Layer: break;
@@ -488,14 +514,12 @@ PlaybackTurn PlaybackTurnFor(RollbackSession& session, ReplaySeeker& seeker, con
 		if (s_stopFor && *s_stopFor == p.view.session) p.stopAsked = true;
 		s_stopFor.reset();
 	}
-	if (p.takeover.GetPhase() != phase) FollowTakeover(p);
-	PlaybackTurn turn;
-	// The moment taken is back: the next engine frame plays, on a ground and a sight of it.
-	if (putBack) turn.play = PlaybackTurn::Play::Hold;
-	else if (p.takeover.Taken()) turn = TakeoverTurn(p, session.Frame(), sight);
-	else turn = SeekTurn(p, session, seeker, ground);
+	// A moment taken that is back holds: the next engine frame plays, on a
+	// ground and a sight of it.
+	PlaybackTurn next = turn::Hold{};
+	if (!putBack) next = p.takeover.Taken() ? TakeoverTurn(p, session.Frame(), sight) : SeekTurn(p, session, seeker, ground);
 	ShowTurn(p, session.Frame());
-	return turn;
+	return next;
 }
 
 bool TakePlaybackStop()
@@ -507,19 +531,18 @@ bool TakePlaybackStop()
 	return asked;
 }
 
-void NotePlaybackFrame(int frame, bool fight, unsigned game)
+void NotePlaybackFrame(int frame, bool fight, bool onRecording, unsigned game)
 {
 	State& p = s_playback;
 	if (!p.playing) return;
-	if (p.takeover.Taken()) p.book.NoteTakenFrame(fight, game);
-	else p.book.NoteFrame(frame, fight, game);
+	p.book.NoteFrame(frame, fight, game, onRecording);
 	ShowClock(p);
 }
 
 void NotePlaybackCheckpoint(int frame, std::uint64_t hash)
 {
 	State& p = s_playback;
-	if (!p.playing || p.takeover.Taken()) return;
+	if (!p.playing) return;
 	uint64_t recorded = 0;
 	if (p.book.NoteCheckpoint(frame, hash, &recorded) == PlaybackBook::Compared::FirstDifference) {
 		LogDifference(p, frame, hash, recorded);

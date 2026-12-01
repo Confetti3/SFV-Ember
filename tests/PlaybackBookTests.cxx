@@ -43,7 +43,7 @@ std::shared_ptr<replay::Replay> Recording()
 // The playback plays frames [from, to) through the book, as the mode does.
 void Play(PlaybackBook& book, const replay::Replay& r, int from, int to)
 {
-	for (int f = from; f < to; f++) book.NoteFrame(f, r.frames[(size_t)f].Fight(), 0);
+	for (int f = from; f < to; f++) book.NoteFrame(f, r.frames[(size_t)f].Fight(), 0, true);
 }
 
 TEST_CASE("the clock after a seek is the one the recording made at that frame")
@@ -102,8 +102,8 @@ TEST_CASE("a game in place starts its rounds over, and a seek is within its game
 	book.Start(r);
 	Play(book, *r, 0, 300);
 	CHECK(book.Round() == 1);
-	for (int f = 300; f < second; f++) book.NoteFrame(f, false, 0);
-	for (int f = second; f < second + 30; f++) book.NoteFrame(f, true, 1);
+	for (int f = 300; f < second; f++) book.NoteFrame(f, false, 0, true);
+	for (int f = second; f < second + 30; f++) book.NoteFrame(f, true, 1, true);
 	CHECK(book.Round() == 0);
 	CHECK(book.Cursor() == 30u);
 	// Put back to the second game's frame 10 into its fight: its frames before are the game's.
@@ -183,7 +183,7 @@ TEST_CASE("a playback is whole when it has been to the last frame, however many 
 	CHECK(skipped.Whole());
 	// A book with no playback notes nothing.
 	PlaybackBook idle;
-	idle.NoteFrame(5, true, 0);
+	idle.NoteFrame(5, true, 0, true);
 	idle.NoteSeek(5, 0);
 	CHECK(idle.Played() == 0);
 	CHECK_FALSE(idle.Whole());
@@ -199,7 +199,7 @@ TEST_CASE("a takeover's frames move the clock on, and not how far into the recor
 	Play(book, *r, 0, 100);
 	const uint32_t cursor = book.Cursor();
 	// Taken at frame 100, and played past the recording's end: the round's clock goes on.
-	for (int f = 100; f < total + 50; f++) book.NoteTakenFrame(true, 0);
+	for (int f = 100; f < total + 50; f++) book.NoteFrame(f, true, 0, false);
 	CHECK(book.Furthest() == 100);
 	CHECK_FALSE(book.Whole());
 	CHECK(book.Played() == total + 50);

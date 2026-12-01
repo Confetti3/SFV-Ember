@@ -40,18 +40,11 @@ void PlaybackBook::Start(std::shared_ptr<const replay::Replay> replay)
 	if (replay_) seen_.assign(replay_->checkpoints.size(), Seen::Not);
 }
 
-void PlaybackBook::NoteFrame(int frame, bool fight, unsigned game)
+void PlaybackBook::NoteFrame(int frame, bool fight, unsigned game, bool onRecording)
 {
 	if (!replay_) return;
 	played_++;
-	furthest_ = std::max(furthest_, frame + 1);
-	clock_.Note(fight, game);
-}
-
-void PlaybackBook::NoteTakenFrame(bool fight, unsigned game)
-{
-	if (!replay_) return;
-	played_++;
+	if (onRecording) furthest_ = std::max(furthest_, frame + 1);
 	clock_.Note(fight, game);
 }
 
