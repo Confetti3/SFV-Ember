@@ -25,6 +25,7 @@
 #include "common/Localization.hxx"
 #include "common/MatchTelemetry.hxx"
 #include "common/PadKind.hxx"
+#include "common/SteamUser.hxx"
 #include "netplay/PlayerPreferencesJson.hxx"
 #include "netplay/SettingsStore.hxx"
 #include "netplay/SettingsWriter.hxx"
@@ -465,14 +466,26 @@ private:
 	bool stopped_ = false;
 };
 
-// No SFV module for Steam, the music player, the away sound, custom content,
-// the log's dropped lines or a self-test yet.
+// The account interface of the game's own steam_api64.dll (Steamworks 1.30):
+// ISteamUser017 from its SteamUser() export (common/SteamUser.hxx), or null
+// while the DLL or the export is missing.
+void* GameSteamUser()
+{
+	const HMODULE steam = GetModuleHandleW(L"steam_api64.dll");
+	using Accessor = void* (*)();
+	const auto accessor = steam ? reinterpret_cast<Accessor>(GetProcAddress(steam, "SteamUser")) : nullptr;
+	return accessor ? accessor() : nullptr;
+}
+
+// Steam gives the account's ticket for a public room's Steam proof; no SFV
+// module for the rest of Steam (the profile overlay), the music player, the
+// away sound, custom content, the log's dropped lines or a self-test yet.
 class SfvServices final : public Services {
 public:
 	sf4e::SteamId LocalSteamId() override { return {}; }
 	bool SteamOverlayAvailable() override { return false; }
 	bool OpenSteamProfile(const sf4e::SteamId&) override { return false; }
-	std::vector<std::uint8_t> SteamSessionTicket() override { return {}; }
+	std::vector<std::uint8_t> SteamSessionTicket() override { return sf4e::steam::UserSessionTicket(GameSteamUser()); }
 	void AnnounceAway(bool, int, const char*) override {}
 	sf4e::selection::InstalledContentPtr InstalledContent() override
 	{
