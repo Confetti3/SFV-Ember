@@ -48,6 +48,13 @@ void PlaybackBook::NoteFrame(int frame, bool fight, unsigned game)
 	clock_.Note(fight, game);
 }
 
+void PlaybackBook::NoteTakenFrame(bool fight, unsigned game)
+{
+	if (!replay_) return;
+	played_++;
+	clock_.Note(fight, game);
+}
+
 void PlaybackBook::NoteSeek(int frame, int from)
 {
 	if (!replay_) return;

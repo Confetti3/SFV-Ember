@@ -3,7 +3,9 @@
 // The playback of a replay in SFV Ember (EMBER_LIBRARY.md section 26,
 // docs/design/beta10/replay-seek.md): from Watch now's arming to the main
 // menu's return, its transport (pause, step, speeds), its seeks (step back,
-// jumps, restart, an A-B loop) and what it keeps of itself (PlaybackBook).
+// jumps, restart, an A-B loop), its takeover (core/PlaybackTakeover.hxx: a
+// fighter played from a moment of the replay) and what it keeps of itself
+// (PlaybackBook).
 // The Replays screen's adapter (SfvReplays.cxx) arms it, ticks it and reports
 // it; the netplay mode drives it each engine frame through the functions
 // declared in SfvReplays.hxx.

@@ -1,5 +1,6 @@
-// RollbackSession: a replay's frames (Config::replay), a lagged replay's
-// checkpoints and the replay check's log. RestoreReplay is ReplaySeeker.cxx's.
+// RollbackSession: a replay's frames (Config::replay; StepTaken's, a
+// takeover's), a lagged replay's checkpoints and the replay check's log.
+// RestoreReplay is ReplaySeeker.cxx's.
 
 #include "core/RollbackSession.hxx"
 
@@ -10,6 +11,12 @@
 #include <string.h>
 
 namespace sfve {
+
+RollbackSession::StepResult RollbackSession::StepTaken(const FrameInputs& inputs)
+{
+	if (!replaying_ || lagged_ || replayCheck_) return failed_ ? StepResult::Failed : StepResult::NoSession;
+	return StepWatched(nullptr, &inputs);
+}
 
 bool RollbackSession::ReplayInputs(bool held, FrameInputs* inputs)
 {

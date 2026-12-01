@@ -54,6 +54,10 @@ public:
 
 	// The frame `frame` was played: whether it read inputs and the game's number.
 	void NoteFrame(int frame, bool fight, unsigned game);
+	// A frame a takeover played (core/PlaybackTakeover.hxx), not the
+	// recording's: the clock and the frames played in all move on; how far
+	// into the recording the playback has been does not.
+	void NoteTakenFrame(bool fight, unsigned game);
 	// The playback was put back at the start of `frame`, in the game that began at `from`.
 	void NoteSeek(int frame, int from);
 

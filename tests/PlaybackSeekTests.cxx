@@ -201,23 +201,6 @@ TEST_CASE("a long playback never holds more than 48 states, keeps its first and 
 	for (size_t i = 1; i < frames.size(); i++) CHECK(frames[i] - frames[i - 1] >= PlaybackSnapshots::kFirstSpacing);
 }
 
-// A recording made by playing a MockFighter on scripted inputs: the frames
-// that read inputs and those that do not.
-ReplayFrames Record(int frames, int ignoreFrom, int ignoreTo)
-{
-	MockFighter game;
-	game.IgnoreInputsBetween(ignoreFrom, ignoreTo);
-	ReplayFrames out;
-	for (int f = 0; f < frames; f++) {
-		RecordedFrame frame;
-		frame.flags = game.InputsMatter() ? RecordedFrame::kFight : 0;
-		frame.inputs = GivenInputs(game, ScriptedFrame(f, 3), f);
-		game.Advance(frame.inputs, false);
-		out.push_back(frame);
-	}
-	return out;
-}
-
 constexpr int kIgnoreFrom = 100, kIgnoreTo = 180;
 
 // A playback, driven as the netplay mode drives one: each frame offered to
@@ -266,7 +249,7 @@ struct SeekPlayback {
 TEST_CASE("a playback that goes back, restarts and plays on reaches the states of its first pass")
 {
 	constexpr int kFrames = 1500;
-	const ReplayFrames recording = Record(kFrames, kIgnoreFrom, kIgnoreTo);
+	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
 	// The first pass: every frame's hash.
 	std::vector<uint64_t> first;
 	{
@@ -343,7 +326,7 @@ TEST_CASE("a playback that goes back, restarts and plays on reaches the states o
 
 TEST_CASE("putting a state back is refused for what it cannot take, and a diagnostic playback does not seek")
 {
-	const ReplayFrames recording = Record(300, kIgnoreFrom, kIgnoreTo);
+	const ReplayFrames recording = RecordMock(300, kIgnoreFrom, kIgnoreTo);
 	SeekPlayback play(recording);
 	REQUIRE(play.PlayTo(250));
 	// A null state, or a frame before the start, is refused and changes nothing.
@@ -361,7 +344,7 @@ TEST_CASE("putting a state back is refused for what it cannot take, and a diagno
 
 TEST_CASE("a game the layout no longer describes is neither written by a seek nor read for a snapshot")
 {
-	const ReplayFrames recording = Record(300, kIgnoreFrom, kIgnoreTo);
+	const ReplayFrames recording = RecordMock(300, kIgnoreFrom, kIgnoreTo);
 	SUBCASE("a seek back: refused before a byte is written, and the session fails")
 	{
 		SeekPlayback play(recording);
@@ -391,7 +374,7 @@ TEST_CASE("a game the layout no longer describes is neither written by a seek no
 TEST_CASE("a long playback keeps a bounded ring and still seeks to the start")
 {
 	constexpr int kFrames = 9000;
-	const ReplayFrames recording = Record(kFrames, kIgnoreFrom, kIgnoreTo);
+	const ReplayFrames recording = RecordMock(kFrames, kIgnoreFrom, kIgnoreTo);
 	std::vector<uint64_t> first;
 	{
 		SeekPlayback straight(recording);

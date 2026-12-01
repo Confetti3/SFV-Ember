@@ -107,6 +107,7 @@ endif()
 add_library(sfve_core STATIC
     src/core/StateRegions.cxx
     src/core/PlaybackSnapshots.cxx
+    src/core/PlaybackTakeover.cxx
     src/core/ReplayFile.cxx
     src/core/ReplaySeeker.cxx
     src/core/RollbackSession.cxx
@@ -145,6 +146,7 @@ add_executable(sfve_tests
     tests/ReplayTests.cxx
     tests/ByteReaderTests.cxx
     tests/PlaybackSeekTests.cxx
+    tests/PlaybackTakeoverTests.cxx
     tests/NetplayPhaseTests.cxx
     tests/BattleLoadWatchTests.cxx
     tests/MenuReturnTests.cxx
@@ -399,6 +401,7 @@ add_executable(sfve_ember_tests
     tests/HudLayoutTests.cxx
     tests/SfvReplayBuildTests.cxx
     tests/SfvReplaysTests.cxx
+    tests/SfvTakeoverTests.cxx
     tests/PlaybackBookTests.cxx
     tests/CrashRecordTests.cxx
     tests/LocaleOverlayTests.cxx

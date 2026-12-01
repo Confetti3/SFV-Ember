@@ -1,6 +1,7 @@
 // Who keeps the keyboard from SFV while Ember's shell is hidden (SfvShell's
-// KeepsKeyFromGame): a replay's controls while it plays, and every key press
-// at SFV's own main menu while a room is joined, as the pads are kept there.
+// KeepsKeyFromGame): a replay's controls while it plays (the seeks' keys the
+// fight's while a fighter of it is taken), and every key press at SFV's own
+// main menu while a room is joined, as the pads are kept there.
 
 #include <doctest/doctest.h>
 
@@ -42,10 +43,15 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 {
 	KeyboardHolders playback;
 	playback.playback = true;
-	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F2), unsigned(VK_F3), unsigned(VK_F4), unsigned(VK_ESCAPE),
-		     unsigned(VK_OEM_COMMA), unsigned(VK_LEFT), unsigned(VK_RIGHT), unsigned(VK_HOME), unsigned('L')}) {
+	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F2), unsigned(VK_F3), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7),
+		     unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
 		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
 		CHECK(KeepsKeyFromGame(playback, WM_KEYUP, key));
+	}
+	// The seeks' keys are pressed for the playback; their releases reach the game.
+	for (const unsigned key : {unsigned(VK_OEM_COMMA), unsigned(VK_LEFT), unsigned(VK_RIGHT), unsigned(VK_HOME), unsigned('L')}) {
+		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
+		CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYUP, key));
 	}
 	// Any other key is the game's.
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_F5));
@@ -53,4 +59,21 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_SYSKEYDOWN, VK_F4));
 	// Nothing plays: the controls are the game's keys again.
 	CHECK_FALSE(KeepsKeyFromGame(KeyboardHolders{}, WM_KEYDOWN, VK_F1));
+}
+
+TEST_CASE("while a fighter of the replay is taken, its controls stay Ember's and the seeks' keys are the fight's")
+{
+	KeyboardHolders taken;
+	taken.playback = true;
+	taken.takeover = true;
+	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7), unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
+		CHECK(KeepsKeyFromGame(taken, WM_KEYDOWN, key));
+		CHECK(KeepsKeyFromGame(taken, WM_KEYUP, key));
+	}
+	// Left and Right walk the fighter taken, and the rest are whatever the player set them to.
+	for (const unsigned key : {unsigned(VK_OEM_COMMA), unsigned(VK_LEFT), unsigned(VK_RIGHT), unsigned(VK_HOME), unsigned('L'),
+		     unsigned(VK_UP), unsigned(VK_DOWN), unsigned('U')}) {
+		CHECK_FALSE(KeepsKeyFromGame(taken, WM_KEYDOWN, key));
+		CHECK_FALSE(KeepsKeyFromGame(taken, WM_KEYUP, key));
+	}
 }

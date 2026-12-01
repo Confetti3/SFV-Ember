@@ -236,7 +236,7 @@ RollbackSession::StepResult RollbackSession::Step(PackedInput localInput)
 RollbackSession::StepResult RollbackSession::StepBody(PackedInput localInput)
 {
 	if (!Live()) return failed_ ? StepResult::Failed : StepResult::NoSession;
-	if (config_.watching) return StepWatched(nullptr);
+	if (config_.watching) return StepWatched(nullptr, nullptr);
 	ActiveScope active(this);
 	ConfirmedOnReturn confirmed(*this);
 
@@ -284,7 +284,7 @@ RollbackSession::StepResult RollbackSession::StepHeldBody(PackedInput localInput
 	const std::function<void(const FrameInputs&)>& onInputs)
 {
 	if (!Live()) return failed_ ? StepResult::Failed : StepResult::NoSession;
-	if (config_.watching) return StepWatched(&onInputs);
+	if (config_.watching) return StepWatched(&onInputs, nullptr);
 	ActiveScope active(this);
 	ConfirmedOnReturn confirmed(*this);
 

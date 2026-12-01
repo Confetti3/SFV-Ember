@@ -190,4 +190,26 @@ TEST_CASE("a playback is whole when it has been to the last frame, however many 
 	CHECK(idle.NoteCheckpoint(20, 1, nullptr) == Compared::NotACheckpoint);
 }
 
+TEST_CASE("a takeover's frames move the clock on, and not how far into the recording the playback has been")
+{
+	const auto r = Recording();
+	const int total = (int)r->frames.size();
+	PlaybackBook book;
+	book.Start(r);
+	Play(book, *r, 0, 100);
+	const uint32_t cursor = book.Cursor();
+	// Taken at frame 100, and played past the recording's end: the round's clock goes on.
+	for (int f = 100; f < total + 50; f++) book.NoteTakenFrame(true, 0);
+	CHECK(book.Furthest() == 100);
+	CHECK_FALSE(book.Whole());
+	CHECK(book.Played() == total + 50);
+	CHECK(book.Round() == 0);
+	CHECK(book.Cursor() == cursor + (uint32_t)(total - 50));
+	// Back to the replay at the moment taken: the recording's clock there, and whole once played to its end.
+	book.NoteSeek(100, 0);
+	CHECK(book.Cursor() == cursor);
+	Play(book, *r, 100, total);
+	CHECK(book.Whole());
+}
+
 } // namespace
