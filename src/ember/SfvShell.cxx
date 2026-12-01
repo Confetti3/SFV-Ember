@@ -386,6 +386,7 @@ void DrawReplayControls(Shell& shell, const Snapshot& snapshot, bool shellShown)
 		shell.takenAt < 0 ? -1 : now - shell.takenAt);
 	view.seek = playback.seek;
 	view.meterOffered = false;
+	view.takeoverOffered = false;
 	view.stopOffered = true;
 	sf4e::ui::DrawReplayStrip(view);
 }
@@ -564,11 +565,11 @@ overlay::OverlayUi::Shown Draw()
 	const float fade = FadeProgress(now - shell.changedAt);
 	if (presentation.Visible()) {
 		const FadeScope scope;
-		const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {});
+		const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {}, {});
 		scope.Apply(fade);
 		if (close) presentation.Close(close);
 	} else {
-		shell.host.Background(snapshot, shell.game);
+		shell.host.Background(snapshot, shell.game, 0, {});
 		DrawOpenHint(snapshot, presentation);
 		// The shell's ground going, over the game it uncovers.
 		if (fade < 1.f) {

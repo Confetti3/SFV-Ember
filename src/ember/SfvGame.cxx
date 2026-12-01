@@ -306,14 +306,6 @@ public:
 	// keeps its own hashes until the next battle.
 	int VerificationHeldAt() const override { return -1; }
 	void ClearVerification() override {}
-	bool FightRunning(int& simulatedFrame) const override
-	{
-		const RollbackSession* session = s_battle.session;
-		const bool running = session && session->Live() && session->Running() && !session->Failed() && s_battle.game &&
-			s_battle.game->Fighting();
-		if (running) simulatedFrame = session->Frame();
-		return running;
-	}
 };
 
 // The pad the battle plays: the game makes its input from this copy's pad 0,
@@ -473,15 +465,14 @@ private:
 	bool stopped_ = false;
 };
 
-// No SFV module for Steam, the lobby music, the away sound, custom content,
+// No SFV module for Steam, the music player, the away sound, custom content,
 // the log's dropped lines or a self-test yet.
 class SfvServices final : public Services {
 public:
 	sf4e::SteamId LocalSteamId() override { return {}; }
 	bool SteamOverlayAvailable() override { return false; }
 	bool OpenSteamProfile(const sf4e::SteamId&) override { return false; }
-	void UseLobbyMusic(bool) override {}
-	bool LobbyMusicAvailable() override { return false; }
+	std::vector<std::uint8_t> SteamSessionTicket() override { return {}; }
 	void AnnounceAway(bool, int, const char*) override {}
 	sf4e::selection::InstalledContentPtr InstalledContent() override
 	{
@@ -559,8 +550,9 @@ Capabilities SfvCapabilities()
 // frames, ~200 ms) or a chosen delay does.
 constexpr sf4e::InputDelayBands kSfvDelayBands = {100, 33};
 NoThemes s_themes;
+NoMusic s_music;
 const Adapter s_game = {SfvCapabilities(), kSfvDelayBands, s_state, s_battleSide, s_input, s_preferences, s_services,
-	SfvTrainingService(), SfvReplays(), s_themes};
+	SfvTrainingService(), SfvReplays(), s_themes, s_music};
 
 } // namespace
 

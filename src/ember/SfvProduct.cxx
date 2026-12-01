@@ -133,10 +133,10 @@ constexpr ember::PictureShapes SfvPictures = {224.f, 352.f, true};
 // are the same author's and community's as SF4 Ember's, and SFV Ember's own project page in place of SF4
 // Ember's website. No Twitter link. The page wears Ember's mark.
 constexpr ember::Link SfvLinks[] = {
-	{"discord", "discord.gg/uPNqF5A5uq", ember::LinkMark::Discord, "about.discord", "about.discord_detail"},
-	{"kofi", "ko-fi.com/confetti3", ember::LinkMark::Coffee, "about.kofi", "about.kofi_detail"},
-	{"project", "github.com/Confetti3/SFV-Ember", ember::LinkMark::Ember, "about.project", "about.project_detail"},
-	{nullptr, nullptr, ember::LinkMark::Ember, nullptr, nullptr},
+	{"discord", "discord.gg/uPNqF5A5uq", ember::LinkMark::Discord, "about.discord", "about.discord_detail", ember::LinkPlaces::HomeAndAbout},
+	{"kofi", "ko-fi.com/confetti3", ember::LinkMark::Coffee, "about.kofi", "about.kofi_detail", ember::LinkPlaces::HomeAndAbout},
+	{"project", "github.com/Confetti3/SFV-Ember", ember::LinkMark::Ember, "about.project", "about.project_detail", ember::LinkPlaces::HomeAndAbout},
+	{nullptr, nullptr, ember::LinkMark::Ember, nullptr, nullptr, ember::LinkPlaces::HomeAndAbout},
 };
 
 constexpr ember::ProductIdentity SfvEmber = {

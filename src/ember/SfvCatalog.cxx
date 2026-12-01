@@ -9,6 +9,7 @@
 #include "platform/Utf8.hxx"
 #include "common/GameCatalog.hxx"
 #include "common/Localization.hxx"
+#include "common/MusicCatalog.hxx"
 #include "common/StageCatalog.hxx"
 #include "sf4e/sf4e__GameAdapter.hxx"
 
@@ -754,3 +755,13 @@ MatchLaunch LaunchPicks(const RoomMatch& match)
 namespace ember {
 const GameCatalog& Catalog() { return sfve::adapter::s_catalog; }
 } // namespace ember
+
+// SFV Ember has no music player (game::Music is NoMusic): the game's own
+// tracks are none (MusicCatalog.hxx).
+namespace sf4e::music {
+const std::vector<Track>& Tracks()
+{
+	static const std::vector<Track> none;
+	return none;
+}
+} // namespace sf4e::music

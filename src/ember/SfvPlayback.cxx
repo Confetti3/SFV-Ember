@@ -10,6 +10,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <windows.h>
+
 #include <atomic>
 #include <mutex>
 #include <optional>
@@ -36,7 +38,7 @@ struct State {
 	bool failed = false; // ...short of the recording's end, or off it
 	std::string why;
 	rt::Transport transport;
-	rt::PadControls pad;
+	rt::ReplayPad pad;
 	bool viewHeld = false; // the pad's View, as last read
 	rt::View view;
 	PlaybackBook book;
@@ -205,8 +207,8 @@ void TickPad(int deviceType, int deviceIndex)
 	uint32_t physical = seen.connected ? sf4e::input::xinput::Physical(seen.buttons) | sf4e::input::xinput::Directions(seen.buttons) : 0;
 	if (seen.leftTrigger) physical |= sf4e::input::xinput::LT;
 	if (seen.rightTrigger) physical |= sf4e::input::xinput::RT;
-	rt::Command commands[rt::kMostSampled];
-	const int count = p.pad.Sample(physical, commands);
+	rt::Command commands[rt::kMostPadCommands];
+	const int count = p.pad.Sample(physical, GetTickCount64() / 1000.0, rt::PadMode::Transport, commands);
 	for (int i = 0; i < count; i++) s_commands.Submit(commands[i], rt::Device::Pad, s_session);
 	const bool view = (physical & sf4e::input::xinput::View) != 0;
 	if (view && !p.viewHeld) SubmitPlaybackStop(s_session);
@@ -282,8 +284,12 @@ PlaybackTurn PlaybackTurnFor(const SeekGround& ground)
 	for (const auto& entry : s_commands.Take(p.view.session)) {
 		p.view.device = entry.device;
 		p.view.taken++;
-		if (rt::MovesTransport(entry.command)) p.transport.Apply(entry.command);
-		else if (rt::Seeks(entry.command)) TakeSeekCommand(p, entry.command);
+		switch (rt::KindOf(entry.command)) {
+		case rt::Kind::Transport: p.transport.Apply(entry.command); break;
+		case rt::Kind::Seek: TakeSeekCommand(p, entry.command); break;
+		// SFV draws no frame meter or input lanes over a replay, and has no takeover yet.
+		case rt::Kind::Layer: case rt::Kind::Takeover: break;
+		}
 	}
 	std::vector<NumberedAsk> asks;
 	{
