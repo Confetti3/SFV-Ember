@@ -23,7 +23,7 @@ the loop's marks) and a chip per control. The pipe: `replay stepback`, `replay s
 1. **Model** (library, `common/ReplayTransport.hxx`): five more `Command`s, `Seek` (the target of a
    seek on its way, the loop's marks, step back's pause) and `SeekView` in `View`. Game-neutral; a
    game offers it with `Capabilities::replaySeek`, which its playback publishes in `View::offer`
-   (`replaytransport::Offer`, read by the pad's `PadBindings`, `KeepsKey` and the strip); SF4
+   (`replaytransport::Offer`, read by the pad's `kPadBindings`, `KeepsKey` and the strip); SF4
    offers none and ignores the commands.
 2. **A position is the frames played** (the session's `Frame()`): "frame F" is the state at the
    start of frame F. A landing is a frame that reads inputs (`RecordedFrame::Fight`) of the game
