@@ -271,7 +271,11 @@ struct Shell {
 	std::shared_ptr<const facade::PresentationSnapshot> frame;
 	sf4e::ui::MenuPads::Taken openRequest;
 	bool started = false, wasShown = false;
-	// A room game is fought with none of Ember's windows over it: the pointer is hidden.
+	// The pointer is hidden this frame (BeginFrame): by a room game this copy
+	// fights, as it starts, or by a pad press anywhere Ember draws; the mouse
+	// moving shows it again.
+	sf4e::ui::HiddenPointer fightPointer;
+	sf4e::ui::PadPointer padPointer;
 	bool hideCursor = false;
 	// At the game's main menu last frame, and entered it with Ember not yet
 	// opened for that visit.
@@ -484,11 +488,22 @@ void BeginFrame()
 		case input::StartAnswer::None: break;
 		}
 	}
-	// Ember owns the pointer while its menu is shown, and during a room game
-	// fought with nothing of Ember's over it, to hide it there (the game's own
-	// cursor handling would put the arrow back on every mouse move).
-	shell.hideCursor = focused && !presentation.Visible() && sf4e::netplay::Fighting(snapshot.session.match) && !snapshot.practiceMatch;
-	sf4e::ui::SetOverlayCursorOwnership((focused && (presentation.Visible() || TrainingControls().Open())) || shell.hideCursor);
+	// The pointer, as SF4 Ember's overlay keeps it: a room game this copy fights
+	// hides it as it starts (HiddenPointer), a pad press hides it anywhere else
+	// Ember draws (PadPointer, keys never do), and the mouse moving shows it
+	// again. A game this copy only watches keeps it shown and free, so it can
+	// leave for another monitor, and no press hides it there. Ember owns it
+	// while its menu is shown and while it is hidden (the game's own cursor
+	// handling would put the arrow back on every mouse move).
+	const bool watched = snapshot.watchedGame.Active();
+	const bool fought = sf4e::netplay::Fighting(snapshot.session.match) && !snapshot.practiceMatch && !watched;
+	const ImVec2 mouse = ImGui::GetIO().MousePos;
+	const auto at = ImGui::IsMousePosValid(&mouse) ? std::optional<sf4e::ui::MovedPointer::Point>({mouse.x, mouse.y}) : std::nullopt;
+	const bool fightHides = shell.fightPointer.Hidden(fought, at);
+	const bool padHides = shell.padPointer.Hidden(focused && !watched && snapshot.padHeld, at);
+	shell.hideCursor = focused && (fightHides || padHides);
+	if (watched) sf4e::ui::ShowFreeCursor();
+	else sf4e::ui::SetOverlayCursorOwnership((focused && (presentation.Visible() || TrainingControls().Open())) || shell.hideCursor);
 	// The shell navigates by its own rows, not ImGui's spatial navigation.
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
 	// The pad drives Training's lab controls as it drives the shell.
