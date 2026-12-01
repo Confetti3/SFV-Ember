@@ -56,8 +56,11 @@ namespace sfve::picks {
 // (sfv::manager::kRunRules), so a 0.1.1 copy hashes that run otherwise. 0.10
 // (0.1.3): a projectile group's 24 pointers in each block of its +0x280 run
 // are left out of the peers' hash (sfv::manager::kRunRules), so a 0.1.2 copy
-// hashes that run otherwise.
-constexpr const char* kMatchBuild = "sfv-ember/13173604/0.10";
+// hashes that run otherwise. 0.11 (0.2.0): the room wire is the library's
+// Ember 1.7.1 one (the Max ping kind before the Tiny fighters, Skip winner
+// scenes and Banned stages ones; quick lines, typing and silencing), so no
+// 0.1.x copy may meet one of these.
+constexpr const char* kMatchBuild = "sfv-ember/13173604/0.11";
 
 // The stage choice that stands for Random (GameCatalog::randomStage): the
 // library's own selection::RandomStageId, never a stage on the wire. P1's

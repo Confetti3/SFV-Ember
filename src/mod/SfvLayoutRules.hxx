@@ -64,8 +64,10 @@ void AddStateOutsideTheGameSnapshot(StateLayout& layout, const OutsideState& whe
 //   src/mod/SfvAdapter.cxx: ReseedRandom's place formula and fighter draw reset; OnInputRecord's input while loading
 //   src/mod/GameInput.hxx: RecordedInput, what a pad records while the battle loads
 //   src/mod/SocketReads.cxx: Policy and AnchorPosition, the rules the anchor text names the sites and offsets of
-// 1 from 0.1.1 (the demo guard).
-constexpr int kRollbackCodeRules = 1;
+// 1 from 0.1.1 (the demo guard). 2 from 0.2.0: no rule changed, but SfvAdapter.cxx
+// gained replay takeover's read of where the fighters stand (StageX), and the
+// match line moved to 0.11 in the same release.
+constexpr int kRollbackCodeRules = 2;
 
 // The rules in words, which the id hashes: kRunRules; the owners those rules
 // match by name (RegionOwnersText: RegionNames' tables); the regions and peer
