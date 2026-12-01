@@ -520,7 +520,8 @@ Capabilities SfvCapabilities()
 	// What a replay's playback offers beyond the transport (SfvPlayback): the
 	// seeks (docs/design/beta10/replay-seek.md), replay takeover, and Stop
 	// watching on View and Esc, as SFV has no pause menu of its own over a
-	// replay's battle. No frame meter over it yet (replayMeter).
+	// replay's battle. No frame meter or input lanes over it yet (replayMeter,
+	// replayInputs), so F5, F9 and LT stay the game's.
 	caps.replaySeek = true;
 	caps.replayTakeover = true;
 	caps.replayStop = true;

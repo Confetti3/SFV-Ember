@@ -48,9 +48,10 @@ bool ShellTakesPads();
 
 // Who keeps the keyboard from the game while the shell is hidden.
 struct KeyboardHolders {
-	bool playback = false;   // a replay plays: its controls are Ember's
-	bool taken = false;      // ...and a player has a fighter of it (PlaybackTakenOver): the seeks' keys are the fight's
-	sf4e::replaytransport::Offer offer; // what SFV's replay player offers (ember::game::ReplayOffer)
+	// A replay's playback as its published View says (replaytransport::KeysOf):
+	// whether it plays (its controls are Ember's), whether a fighter of it is
+	// taken (the seeks' keys are the fight's), and what SFV's player offers.
+	sf4e::replaytransport::KeyState replay;
 	bool menuLocked = false; // SFV's own main menu while a room is joined (input::NativeMenuLockFor)
 };
 

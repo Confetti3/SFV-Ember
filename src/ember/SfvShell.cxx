@@ -34,7 +34,6 @@
 #include "common/TrainingCallInput.hxx"
 #include "platform/DroppedFiles.hxx"
 #include "sf4e/sf4e__FightChat.hxx"
-#include "sf4e/sf4e__GameAdapter.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 #include "sf4e/sf4e__ShellHost.hxx"
@@ -650,11 +649,12 @@ bool TakesPad(unsigned long slot, unsigned short buttons)
 bool TakesKey(unsigned message, unsigned key)
 {
 	KeyboardHolders holders;
-	holders.playback = PlaybackRunning();
-	holders.taken = PlaybackTakenOver();
-	holders.offer = ember::game::ReplayOffer(ember::game::Game().caps);
 	if (EmberRuntimeRunning()) {
-		if (const auto snapshot = facade::GetRuntimeSnapshotShared()) holders.menuLocked = NativeMenuLocked(*snapshot);
+		if (const auto snapshot = facade::GetRuntimeSnapshotShared()) {
+			// The replay's playback as SfvPlayback published it: whether it plays, a fighter of it taken, what it offers.
+			holders.replay = sf4e::replaytransport::KeysOf(snapshot->replays.playback);
+			holders.menuLocked = NativeMenuLocked(*snapshot);
+		}
 	}
 	return KeepsKeyFromGame(holders, message, key);
 }
@@ -729,7 +729,7 @@ bool ShellTakesPads()
 bool KeepsKeyFromGame(const KeyboardHolders& holders, unsigned message, unsigned key)
 {
 	if (holders.menuLocked && message == WM_KEYDOWN) return true;
-	return sf4e::replaytransport::KeepsKey(holders.offer, holders.playback, holders.taken, message, key);
+	return sf4e::replaytransport::KeepsKey(holders.replay, message, key);
 }
 
 void InstallEmberShell()

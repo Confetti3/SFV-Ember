@@ -51,8 +51,8 @@ TEST_CASE("in a room the game's main menu gets no key press, and the releases st
 TEST_CASE("a replay's controls are Ember's while it plays, pressed and released")
 {
 	KeyboardHolders playback;
-	playback.playback = true;
-	playback.offer = SfvOffer();
+	playback.replay.playback = true;
+	playback.replay.offer = SfvOffer();
 	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F2), unsigned(VK_F3), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7),
 		     unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
 		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
@@ -63,8 +63,11 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 		CHECK(KeepsKeyFromGame(playback, WM_KEYDOWN, key));
 		CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYUP, key));
 	}
-	// Any other key is the game's, the meter's F5 among them: SFV offers no meter over a replay.
+	// Any other key is the game's, the meter's F5 and the input lanes' F9 among them: SFV offers
+	// neither over a replay.
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_F5));
+	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_F9));
+	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYUP, VK_F9));
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_KEYDOWN, VK_RETURN));
 	CHECK_FALSE(KeepsKeyFromGame(playback, WM_SYSKEYDOWN, VK_F4));
 	// Nothing plays: the controls are the game's keys again.
@@ -74,9 +77,9 @@ TEST_CASE("a replay's controls are Ember's while it plays, pressed and released"
 TEST_CASE("while a fighter of the replay is taken, its controls stay Ember's and the seeks' keys are the fight's")
 {
 	KeyboardHolders taken;
-	taken.playback = true;
-	taken.taken = true;
-	taken.offer = SfvOffer();
+	taken.replay.playback = true;
+	taken.replay.taken = true;
+	taken.replay.offer = SfvOffer();
 	for (const unsigned key : {unsigned(VK_F1), unsigned(VK_F4), unsigned(VK_F6), unsigned(VK_F7), unsigned(VK_F8), unsigned(VK_ESCAPE)}) {
 		CHECK(KeepsKeyFromGame(taken, WM_KEYDOWN, key));
 		CHECK(KeepsKeyFromGame(taken, WM_KEYUP, key));
