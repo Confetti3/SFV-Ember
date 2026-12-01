@@ -7,6 +7,7 @@
 #include "ember/SfvBackdropRules.hxx"
 #include "ember/SfvCatalog.hxx"
 #include "ember/SfvEleven.hxx"
+#include "ember/SfvFightChat.hxx"
 #include "ember/SfvHud.hxx"
 #include "ember/SfvLoadoutText.hxx"
 #include "ember/SfvPick.hxx"
@@ -24,6 +25,7 @@
 
 #include "platform/Utf8.hxx"
 #include "common/GameCatalog.hxx"
+#include "common/InputOwners.hxx"
 #include "common/Localization.hxx"
 #include "common/MenuInputCapture.hxx"
 #include "common/NativeMenuLock.hxx"
@@ -31,6 +33,7 @@
 #include "common/ReplayTransport.hxx"
 #include "common/TrainingCallInput.hxx"
 #include "platform/DroppedFiles.hxx"
+#include "sf4e/sf4e__FightChat.hxx"
 #include "sf4e/sf4e__NetplayFacade.hxx"
 #include "sf4e/sf4e__RuntimeEvents.hxx"
 #include "sf4e/sf4e__ShellHost.hxx"
@@ -78,6 +81,14 @@ bool NativeMenuLocked(const Snapshot& snapshot)
 {
 	return snapshot.menuContext == input::MenuContext::MainMenu &&
 		input::NativeMenuLockFor(snapshot.session.room, snapshot.session.match) != input::NativeMenuLock::None;
+}
+
+// Ember holds the game's input while one of its three owners does
+// (input::CapturesInput): its menu (`menu`: shown, or holding the pads), the
+// Training lab's controls, or a fight's message box. Any thread.
+bool CapturesInput(bool menu)
+{
+	return input::CapturesInput(menu, TrainingControls(), sf4e::overlay::FightChat().Box());
 }
 
 // The pad's View (XINPUT_GAMEPAD_BACK): go now on Training's call.
@@ -477,12 +488,12 @@ void BeginFrame()
 	// fought with nothing of Ember's over it, to hide it there (the game's own
 	// cursor handling would put the arrow back on every mouse move).
 	shell.hideCursor = focused && !presentation.Visible() && sf4e::netplay::Fighting(snapshot.session.match) && !snapshot.practiceMatch;
-	sf4e::ui::SetOverlayCursorOwnership((focused && (presentation.Visible() || TrainingControlsOpen())) || shell.hideCursor);
+	sf4e::ui::SetOverlayCursorOwnership((focused && (presentation.Visible() || TrainingControls().Open())) || shell.hideCursor);
 	// The shell navigates by its own rows, not ImGui's spatial navigation.
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
 	// The pad drives Training's lab controls as it drives the shell.
 	shell.navigation.Update(snapshot.menuController, input::ControllerMenuAvailable(snapshot.menuContext),
-		presentation.Visible() || TrainingControlsOpen(), snapshot.inputCapture == input::Capture::Idle);
+		presentation.Visible() || TrainingControls().Open(), snapshot.inputCapture == input::Capture::Idle);
 }
 
 void PublishStatus(Shell& shell)
@@ -536,6 +547,9 @@ overlay::OverlayUi::Shown Draw()
 	if (!shell.frame) return {};
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
+	// The quick lines asked for since the last frame: sent below while Ember is
+	// hidden, dropped while it is shown rather than sent after their moment.
+	const unsigned quickLines = sf4e::overlay::FightChat().TakeQuickLines();
 	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) presentation.Toggle("F10");
 	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a
@@ -545,7 +559,7 @@ overlay::OverlayUi::Shown Draw()
 	if (shell.hideCursor) ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 	if (presentation.Reopened()) shell.host.Shell().ShowPlay();
 	// Under the shell: the match HUD, or only its notices while the shell is open.
-	DrawSfvMatchHud(*shell.frame, presentation.Visible());
+	const sf4e::ui::MatchStripBox strip = DrawSfvMatchHud(*shell.frame, presentation.Visible());
 	// Over SFV's Training battle: the room line and the call's banner. A member
 	// waiting there from a room has F10 as the way back to it (the game never
 	// sees it, as at the main menu where it is Ember's menu's).
@@ -563,13 +577,16 @@ overlay::OverlayUi::Shown Draw()
 	const double now = ImGui::GetTime();
 	if (presentation.Visible() != shell.wasShown) shell.changedAt = now;
 	const float fade = FadeProgress(now - shell.changedAt);
+	// Fight chat over a room's game (SfvFightChat), which the shell draws shown
+	// or hidden, off the match HUD's strip.
+	const sf4e::ui::FightChatSeat chatSeat = FightChatSeatOf(*shell.frame, presentation.Visible(), strip);
 	if (presentation.Visible()) {
 		const FadeScope scope;
-		const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {}, {});
+		const char* close = shell.host.Draw(snapshot, shell.frame->netplay, shell.navigation, shell.game, {}, chatSeat);
 		scope.Apply(fade);
 		if (close) presentation.Close(close);
 	} else {
-		shell.host.Background(snapshot, shell.game, 0, {});
+		shell.host.Background(snapshot, shell.game, quickLines, chatSeat);
 		DrawOpenHint(snapshot, presentation);
 		// The shell's ground going, over the game it uncovers.
 		if (fade < 1.f) {
@@ -589,11 +606,12 @@ overlay::OverlayUi::Shown Draw()
 			input::RoomStateName(snapshot.session.room), input::MatchStateName(snapshot.session.match));
 	}
 	PublishStatus(shell);
-	// The keys and the mouse are Ember's while its shell is shown, and while
-	// Training's lab controls are open, as SF4 Ember's overlay captures them
-	// (input::CapturesInput): the controls move with the arrows, Enter and
-	// Esc, which SFV would also take as the fighter's moves and its pause.
-	return {presentation.Visible() || TrainingControlsOpen(), presentation.Available() ? sf4e::ui::F10Owner::Menu :
+	// The keys and the mouse are Ember's while its shell is shown, while
+	// Training's lab controls are open and while a fight's message box is, as
+	// SF4 Ember's overlay captures them (input::CapturesInput): the controls
+	// move with the arrows, Enter and Esc, which SFV would also take as the
+	// fighter's moves and its pause, and what is typed in the box is the box's.
+	return {CapturesInput(presentation.Visible()), presentation.Available() ? sf4e::ui::F10Owner::Menu :
 		trainingRoom.InRoom() ? sf4e::ui::F10Owner::RoomTraining : sf4e::ui::F10Owner::Game};
 }
 
@@ -653,10 +671,15 @@ bool TakesKey(unsigned message, unsigned key)
 
 // Game thread, for each message to the game's window: go now's Enter on
 // Training's call, while the window has the focus and neither Ember's menu
-// nor the game's pause menu has the keys (the library's GoNowKey decides).
+// nor the game's pause menu has the keys (the library's GoNowKey decides);
+// then fight chat's keys. A fight's message box goes with the focus, as
+// SF4's does.
 bool TakesMessage(unsigned message, unsigned long long w, long long l)
 {
-	if (message == WM_ACTIVATEAPP && !w) s_goNowKey.Reset();
+	if (message == WM_ACTIVATEAPP && !w) {
+		s_goNowKey.Reset();
+		sf4e::overlay::FightChat().Box().Offer(0);
+	}
 	if (message == WM_ACTIVATEAPP) TrainingFocus(w != 0);
 	if (!EmberRuntimeRunning()) return false;
 	// Replay files dropped on the game's window go to Import replay, which
@@ -671,9 +694,14 @@ bool TakesMessage(unsigned message, unsigned long long w, long long l)
 	// window procedure keeps it (ui::KeepsAltEnter).
 	if (sf4e::ui::KeepsAltEnter(message, static_cast<WPARAM>(w), static_cast<LPARAM>(l), s_watching)) return true;
 	const bool free = overlay::GameWindowFocused() && !s_menuPads.Holds() && !TrainingPaused();
-	const bool taken = s_goNowKey.Take(message, static_cast<WPARAM>(w), static_cast<LPARAM>(l), input::TrainingGoNow(), free);
-	if (taken && message == WM_KEYDOWN) mod::Log("shell: go now on the Training call (Enter)");
-	return taken;
+	if (s_goNowKey.Take(message, static_cast<WPARAM>(w), static_cast<LPARAM>(l), input::TrainingGoNow(), free)) {
+		if (message == WM_KEYDOWN) mod::Log("shell: go now on the Training call (Enter)");
+		return true;
+	}
+	// Fight chat's keys while nothing of Ember's holds the window's (the
+	// library's FightChatInput decides): in a fight this copy plays, F1 to F4
+	// send a quick line, and where the box is offered its key opens it.
+	return sf4e::overlay::FightChat().TakeKey(message, w, l, overlay::GameWindowFocused() && !CapturesInput(s_menuPads.Holds()));
 }
 
 // The game's window: Import replay's picker opens over it (and not over an
@@ -730,6 +758,13 @@ void InstallEmberShell()
 		if (const auto snapshot = facade::GetRuntimeSnapshotShared()) FollowRandomFighter(*snapshot);
 		return true;
 	});
+	// Fight chat's pad (SfvFightChat): each frame, before the battle's, the
+	// quick line chord on the gameplay pad, and what the fight's input gives
+	// up to Ember (mod/FightInputHold.hxx).
+	mod::RunEachGameFrame([] {
+		UpdateFightChatPad(CapturesInput(s_menuPads.Holds()));
+		return true;
+	});
 	mod::RegisterStatus("shell", StatusJson);
 	overlay::OverlayUi ui;
 	ui.applyScale = ApplyScale;
@@ -743,6 +778,9 @@ void InstallEmberShell()
 	ui.takesKey = TakesKey;
 	ui.takesMessage = TakesMessage;
 	ui.windowFound = WindowFound;
+	// The overlay gone from the game's swap chain, as SF4's display reset: a
+	// fight's message box closes, so it holds neither the keys nor the fighter.
+	ui.detached = [] { sf4e::overlay::FightChat().Box().Offer(0); };
 	overlay::SetOverlayUi(std::move(ui));
 }
 

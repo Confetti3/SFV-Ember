@@ -31,8 +31,9 @@
 //
 // The local player's input is what the game computed from this copy's pad 0
 // (whichever side it plays), so button layouts apply before the input is
-// shared; or, for automated tests, seeded random play (-sfve_mash=N), which
-// needs no window focus.
+// shared, less what Ember keeps of it (mod/FightInputHold.hxx: fight chat's
+// message box and quick line chord); or, for automated tests, seeded random
+// play (-sfve_mash=N), which needs no window focus.
 //
 // Rollback starts only in the fight. Outside it (intros, round calls, the KO
 // and results) the battle flow waits on presentation the snapshot does not
@@ -166,7 +167,7 @@ private:
 	void ConfirmRecording();
 	// This copy's player's input for `frame`: the pad's (or a test's script)
 	// in the fight, and in the decided match's scenes the press that may skip
-	// them (IntroSkip.hxx).
+	// them (IntroSkip.hxx), less what Ember keeps (FightInputHold.hxx).
 	PackedInput LocalInput(SfvAdapter& adapter, int frame);
 
 	// Without a room: the same in every copy.

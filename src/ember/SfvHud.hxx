@@ -13,6 +13,7 @@
 // gauges and portraits.
 
 #include "sf4e/sf4e__NetplayFacade.hxx"
+#include "ui/Theme.hxx"
 #include "ui/TrainingInRoom.hxx"
 
 namespace sfve::adapter {
@@ -22,8 +23,9 @@ void InstallSfvHud();
 
 // Render thread, inside ImGui's frame, with the shell shown or not: the
 // match HUD while a room's game is played, or only its notices while the
-// shell is open over it.
-void DrawSfvMatchHud(const sf4e::NetplayFacade::PresentationSnapshot& frame, bool shellShown);
+// shell is open over it. Returns where it drew the strip's panel (not valid
+// when it drew none), which fight chat keeps off (SfvFightChat).
+sf4e::ui::MatchStripBox DrawSfvMatchHud(const sf4e::NetplayFacade::PresentationSnapshot& frame, bool shellShown);
 
 // Render thread, inside ImGui's frame, over SFV's Training battle
 // (EMBER_LIBRARY.md section 27): what SF4 Ember draws over its own while a

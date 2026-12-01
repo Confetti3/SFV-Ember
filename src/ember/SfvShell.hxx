@@ -15,7 +15,12 @@
 //     the game's menu never sees a press meant for Ember;
 //   - who has the keyboard: the shell while it is shown with the focus (the
 //     overlay's capture), and otherwise the same as the pads
-//     (KeepsKeyFromGame).
+//     (KeepsKeyFromGame);
+//   - fight chat over a room's game (SfvFightChat): its seat in each frame,
+//     its keys (F1 to F4 and the message key, taken before ImGui and the
+//     game), its pad once a game frame, and a fight's message box as one of
+//     the owners of the game's input with the shell and the Training lab's
+//     controls (input::CapturesInput).
 //
 // The pads reach the shell the way they reach SF4's: the runtime samples the
 // gameplay pad (SfvInput::ReadController, from VirtualPads' record of each

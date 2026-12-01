@@ -234,13 +234,13 @@ void InstallSfvHud()
 	mod::SetPlateNames(PlateName);
 }
 
-void DrawSfvMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
+sf4e::ui::MatchStripBox DrawSfvMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
 {
-	if (!frame.runtime) return;
+	if (!frame.runtime) return {};
 	const auto& snapshot = *frame.runtime;
 	const auto& status = frame.netplay;
 	const char* const keysHint = MatchKeysHint(frame);
-	if (!frame.ggpoSessionActive) return;
+	if (!frame.ggpoSessionActive) return {};
 	// As SF4 Ember's overlay fills it (sf4e__Overlay.cxx). The names are on
 	// SFV's own plates; the HUD draws each one's marks beside them.
 	sf4e::ui::MatchStripView strip;
@@ -275,13 +275,14 @@ void DrawSfvMatchHud(const facade::PresentationSnapshot& frame, bool shellShown)
 	if (!shellShown && snapshot.preferences.showMatchHud) {
 		sf4e::ui::DrawMatchStrip(strip);
 		if (keysHint && strip.notice.empty()) sf4e::ui::DrawMatchNotice(sf4e::loc::T(keysHint), 0);
-		return;
+		return sf4e::ui::MatchStripGeometry(strip).panel;
 	}
 	if (!shellShown || (strip.noticeSeverity >= 2 && !strip.notice.empty()) || strip.predictionStalled ||
 		(strip.connectionWarning && strip.disconnectCountdownMs >= 0)) {
 		const int severity = strip.noticeSeverity >= 2 ? 2 : (strip.connectionWarning || strip.predictionStalled) ? 1 : strip.noticeSeverity;
 		sf4e::ui::DrawMatchNotice(sf4e::ui::MatchStripStateLine(strip), severity);
 	}
+	return {};
 }
 
 } // namespace sfve::adapter

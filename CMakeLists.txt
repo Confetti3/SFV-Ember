@@ -173,6 +173,7 @@ add_library(sfve_ember STATIC
     src/ember/SfvBoxes.cxx
     src/ember/SfvCatalog.cxx
     src/ember/SfvFaceCrop.cxx
+    src/ember/SfvFightChat.cxx
     src/ember/SfvFrameMeter.cxx
     src/ember/SfvGame.cxx
     src/ember/SfvHitboxes.cxx
@@ -368,6 +369,7 @@ add_executable(sfve_ember_tests
     tests/SfvLoadCodeTests.cxx
     tests/SfvSelectionScreenTests.cxx
     tests/SfvShellKeysTests.cxx
+    tests/SfvFightChatTests.cxx
     tests/SfvPickPagesTests.cxx
     tests/SfvElevenTests.cxx
     tests/GameContentTests.cxx
