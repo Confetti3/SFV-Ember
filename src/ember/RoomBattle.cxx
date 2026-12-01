@@ -459,7 +459,6 @@ bool RoomBattle::Close(RollbackSession* session)
 	phase_ = sf4e::GgpoSyncPhase::None;
 	facade::NotifyGgpoSyncPhase(phase_);
 	if (!ended) facade::NotifyRuntimeBattleClosedWithoutSession();
-	if (facade::IsControlPlaneLost()) facade::FinalizeControlPlaneLossAfterBattle();
 	Log("netplay: the room's battle closed %s after %u game(s) in place; back in the room%s",
 		ended ? "at its match's end" : "without its session", gamesInPlace_,
 		keep ? " (the session stays for the watchers)" : "");

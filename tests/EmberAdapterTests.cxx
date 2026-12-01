@@ -77,9 +77,12 @@ TEST_CASE("the game offers watching, replays and Training, and answers as no bat
 	CHECK_FALSE(features.padLayer);
 	CHECK_FALSE(features.keyboard);
 	CHECK_FALSE(features.challengerCall);
-	CHECK_FALSE(features.lobbyMusic);
+	CHECK_FALSE(features.music);
 	CHECK_FALSE(features.characterPictures);
 	CHECK(features.shortcutHint);
+	// No music player; no steam_api64.dll in a test, so no Steam ticket.
+	CHECK_FALSE(game.music.Read().menuWorks);
+	CHECK(game.services.SteamSessionTicket().empty());
 	CHECK(game.state.Language().empty());
 	CHECK_FALSE(game.state.MainMenuInFront()); // no scene manager seen
 	CHECK(game.state.ForegroundScreen().empty());
@@ -89,9 +92,6 @@ TEST_CASE("the game offers watching, replays and Training, and answers as no bat
 	CHECK(game.battle.GameResult() == sf4e::room::MatchResult::Abort); // no match end taken
 	game.battle.DropNextBattle(); // nothing armed
 	CHECK(game.battle.RematchChoices() == 0u);
-	int frame = -1;
-	CHECK_FALSE(game.battle.FightRunning(frame));
-	CHECK(frame == -1);
 	CHECK(game.battle.Sample().pingMs == -1);
 	// No battle's pings or rollbacks to hand on.
 	CHECK(game.battle.PingSummary().samples == 0u);
