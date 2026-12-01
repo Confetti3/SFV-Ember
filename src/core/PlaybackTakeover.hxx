@@ -41,8 +41,10 @@ public:
 	// A takeover begins at `frame` of `recording`: the round it follows there
 	// is the recording's from that frame to its fight's end (reach::FightEnd).
 	void Begin(const ReplayFrames& recording, int frame);
-	// The frame the last takeover began at; -1 before any.
-	int From() const { return from_; }
+	// No takeover: no round is followed (it is over, or its playback is).
+	void End() { round_.reset(); }
+	// The frame the takeover began at; -1 while there is none.
+	int From() const { return round_ ? round_->from : -1; }
 	// The inputs the session's frame `frame` plays under `plan`: the player's
 	// own on the side taken; on the other the recording's, of the round taken
 	// only (nothing from its knockout or time on: the frames after are the
@@ -51,9 +53,12 @@ public:
 	FrameInputs Inputs(const sf4e::takeover::Plan& plan, const ReplayFrames& recording, int frame, const Sight& sight) const;
 
 private:
+	// The recording's frames of the round taken: [from, end).
+	struct Round {
+		int from = 0, end = 0;
+	};
 	sf4e::takeover::DirectionBits directions_;
-	// The recording's round taken: [from_, roundEnd_).
-	int from_ = -1, roundEnd_ = -1;
+	std::optional<Round> round_;
 };
 
 } // namespace sfve

@@ -15,9 +15,33 @@ namespace sfve {
 
 RollbackSession::StepResult RollbackSession::StepWatched(const WatchedFrame& next)
 {
-	const HoldNext* hold = std::get_if<HoldNext>(&next);
-	const GivenFrame* given = std::get_if<GivenFrame>(&next);
+	return std::visit([this](const auto& frame) { return Watch(frame); }, next);
+}
+
+RollbackSession::StepResult RollbackSession::Watch(const RunNext&)
+{
 	FrameInputs inputs;
+	const StepResult next = NextWatched(false, &inputs);
+	return next == StepResult::Advanced ? RunWatched(inputs) : next;
+}
+
+RollbackSession::StepResult RollbackSession::Watch(const HoldNext& hold)
+{
+	FrameInputs inputs;
+	const StepResult next = NextWatched(true, &inputs);
+	return next == StepResult::Advanced ? HoldWatched(inputs, hold.onInputs) : next;
+}
+
+RollbackSession::StepResult RollbackSession::Watch(const GivenFrame& given)
+{
+	// A takeover's frame plays its own inputs: neither the recording nor P1's
+	// stream is read for it.
+	if (!gate_.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
+	return RunWatched(given.inputs);
+}
+
+RollbackSession::StepResult RollbackSession::NextWatched(bool held, FrameInputs* inputs)
+{
 	if (replaying_) {
 		// The recording's frame, in place of P1's stream.
 		if (!gate_.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
@@ -29,83 +53,98 @@ RollbackSession::StepResult RollbackSession::StepWatched(const WatchedFrame& nex
 			HashLagged();
 			return StepResult::Waiting;
 		}
-		if (lagged_ && hold) {
+		if (lagged_ && held) {
 			Fail("a lagged replay cannot hold the game");
 			return StepResult::Failed;
 		}
-		// A takeover's frame plays its own inputs; the recording's are checked against the game.
-		if (given) inputs = given->inputs;
-		else if (!ReplayInputs(hold != nullptr, &inputs)) return StepResult::Failed;
-	} else {
-		ActiveScope active(this);
-		ggpo_idle(session_, 0);
-		if (DrainPendingAbort()) return StepResult::Failed;
-		// GGPO's spectator backend never times out; a stream that never ran ends
-		// here (SF4's SpectatorStreamWatch), and the room says what was lost.
-		if (streamWatch_.Poll(GetTickCount64(), false) != sf4e::SpectatorStreamWatch::Step::Wait) {
-			char why[96];
-			snprintf(why, sizeof(why), "P1's stream did not start within %llu s",
-				(unsigned long long)(sf4e::SpectatorPolicy::StreamSyncTimeoutMs / 1000));
-			Fail(why);
-			return StepResult::Failed;
-		}
-		if (!gate_.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
-
-		int disconnectFlags = 0;
-		const GGPOErrorCode err = ggpo_synchronize_input(session_, inputs.p, sizeof(inputs.p), &disconnectFlags);
-		if (DrainPendingAbort()) return StepResult::Failed;
-		// The spectator backend answers PREDICTION_THRESHOLD for a frame P1 has
-		// not sent yet: it never predicts.
-		if (err == GGPO_ERRORCODE_PREDICTION_THRESHOLD || err == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;
-		if (!GGPO_SUCCEEDED(err)) {
-			// GENERAL_FAILURE: the frame was overwritten before it was played (the
-			// backlog outgrew GGPO's ring), so the rest of the stream cannot be
-			// played.
-			char why[96];
-			snprintf(why, sizeof(why), "P1's stream broke at frame %d (synchronize_input returned %d)", frame_, (int)err);
-			Fail(why);
-			return StepResult::Failed;
-		}
+		return ReplayInputs(held, inputs) ? StepResult::Advanced : StepResult::Failed;
 	}
+	ActiveScope active(this);
+	ggpo_idle(session_, 0);
+	if (DrainPendingAbort()) return StepResult::Failed;
+	// GGPO's spectator backend never times out; a stream that never ran ends
+	// here (SF4's SpectatorStreamWatch), and the room says what was lost.
+	if (streamWatch_.Poll(GetTickCount64(), false) != sf4e::SpectatorStreamWatch::Step::Wait) {
+		char why[96];
+		snprintf(why, sizeof(why), "P1's stream did not start within %llu s",
+			(unsigned long long)(sf4e::SpectatorPolicy::StreamSyncTimeoutMs / 1000));
+		Fail(why);
+		return StepResult::Failed;
+	}
+	if (!gate_.CanAdvanceDeterministicFrame()) return StepResult::Waiting;
+
+	int disconnectFlags = 0;
+	const GGPOErrorCode err = ggpo_synchronize_input(session_, inputs->p, sizeof(inputs->p), &disconnectFlags);
+	if (DrainPendingAbort()) return StepResult::Failed;
+	// The spectator backend answers PREDICTION_THRESHOLD for a frame P1 has
+	// not sent yet: it never predicts.
+	if (err == GGPO_ERRORCODE_PREDICTION_THRESHOLD || err == GGPO_ERRORCODE_NOT_SYNCHRONIZED) return StepResult::Waiting;
+	if (!GGPO_SUCCEEDED(err)) {
+		// GENERAL_FAILURE: the frame was overwritten before it was played (the
+		// backlog outgrew GGPO's ring), so the rest of the stream cannot be
+		// played.
+		char why[96];
+		snprintf(why, sizeof(why), "P1's stream broke at frame %d (synchronize_input returned %d)", frame_, (int)err);
+		Fail(why);
+		return StepResult::Failed;
+	}
+	return StepResult::Advanced;
+}
+
+void RollbackSession::HashWatchedStart()
+{
 	// Frame 0, the battle's first state, is hashed before the first frame
 	// runs, as P1 and P2 save it before they add their first input.
-	if (!watchedStartHashed_) {
-		watchedStartHashed_ = true;
-		HashWatched(frame_);
+	if (watchedStartHashed_) return;
+	watchedStartHashed_ = true;
+	HashWatched(frame_);
+}
+
+RollbackSession::StepResult RollbackSession::HoldWatched(const FrameInputs& inputs,
+	const std::function<void(const FrameInputs&)>& onInputs)
+{
+	HashWatchedStart();
+	if (!holding_) {
+		holding_ = true;
+		heldFrom_ = frame_;
+		CoreLog("session: holding the game from frame %d", frame_);
 	}
-	if (hold) {
-		if (!holding_) {
-			holding_ = true;
-			heldFrom_ = frame_;
-			CoreLog("session: holding the game from frame %d", frame_);
-		}
-		Report(inputs, RecordedFrame::kHeld);
-		hold->onInputs(inputs);
-		stats_.heldFrames++;
+	Report(inputs, RecordedFrame::kHeld);
+	onInputs(inputs);
+	stats_.heldFrames++;
+	return EndWatched();
+}
+
+RollbackSession::StepResult RollbackSession::RunWatched(const FrameInputs& inputs)
+{
+	HashWatchedStart();
+	if (holding_) {
+		holding_ = false;
+		heldTo_ = frame_;
+		CoreLog("session: hold ended at frame %d (%d held frame(s))", frame_, frame_ - heldFrom_);
+	}
+	// What the fighters' sessions give the game for this frame
+	// (InputsForThisFrame), without telling GGPO: a watcher never predicts,
+	// and every frame it plays is confirmed.
+	const FrameInputs given = GivenAndReported(inputs);
+	// The replay's rollback checks play the frame themselves, as long as
+	// their frames are the session's (a held frame ends them).
+	if (lagged_) {
+		lagged_->Step(frame_);
+	} else if (replayCheck_ && replayCheck_->Report().framesRun == frame_) {
+		replayCheck_->Step(given);
+		LogReplayCheck();
 	} else {
-		if (holding_) {
-			holding_ = false;
-			heldTo_ = frame_;
-			CoreLog("session: hold ended at frame %d (%d held frame(s))", frame_, frame_ - heldFrom_);
-		}
-		// What the fighters' sessions give the game for this frame
-		// (InputsForThisFrame), without telling GGPO: a watcher never predicts,
-		// and every frame it plays is confirmed.
-		const FrameInputs given = GivenAndReported(inputs);
-		// The replay's rollback checks play the frame themselves, as long as
-		// their frames are the session's (a held frame ends them).
-		if (lagged_) {
-			lagged_->Step(frame_);
-		} else if (replayCheck_ && replayCheck_->Report().framesRun == frame_) {
-			replayCheck_->Step(given);
-			LogReplayCheck();
-		} else {
-			game_->Advance(given, false);
-		}
-		stats_.framesAdvanced++;
-		// A watcher saves nothing, so its frames are checked here instead.
-		if (FailedByGame()) return StepResult::Failed;
+		game_->Advance(given, false);
 	}
+	stats_.framesAdvanced++;
+	// A watcher saves nothing, so its frames are checked here instead.
+	if (FailedByGame()) return StepResult::Failed;
+	return EndWatched();
+}
+
+RollbackSession::StepResult RollbackSession::EndWatched()
+{
 	if (session_) {
 		const GGPOErrorCode advanced = ggpo_advance_frame(session_);
 		if (DrainPendingAbort()) return StepResult::Failed;

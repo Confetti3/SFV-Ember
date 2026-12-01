@@ -80,7 +80,7 @@ struct TakenPlayback {
 	void Take()
 	{
 		REQUIRE(seeker.Keep(session));
-		taken.Begin(recording, seeker.KeptFrame());
+		taken.Begin(recording, session.Frame());
 	}
 	// One taken frame, `pad` the player's under `plan`.
 	void PlayTaken(const Plan& plan, PackedInput pad)
@@ -148,6 +148,13 @@ TEST_CASE("a taken frame plays the player's pad on the side taken, and the recor
 		CHECK(taken.Inputs(PlanOf(1, Other::Block), recording, 300, sight).p[0] == kDirections.left);
 		CHECK(taken.Inputs(PlanOf(1, Other::Block), recording, 300, sight).p[1] == kPunch);
 	}
+	SUBCASE("no takeover: no round followed, nothing of the recording played")
+	{
+		taken.End();
+		CHECK(taken.From() == -1);
+		CHECK(taken.Inputs(PlanOf(0), recording, 300, sight).p[1] == 0);
+		CHECK(taken.Inputs(PlanOf(0), recording, 300, sight).p[0] == kPunch);
+	}
 }
 
 TEST_CASE("the moment kept is put back exactly: Retry plays the same again, Back to the replay the recording on")
@@ -166,7 +173,7 @@ TEST_CASE("the moment kept is put back exactly: Retry plays the same again, Back
 	const uint64_t moment = play.Live();
 	CHECK(moment == recorded[kTaken]);
 	play.Take();
-	CHECK(play.seeker.KeptFrame() == kTaken);
+	CHECK(play.taken.From() == kTaken);
 	CHECK_FALSE(play.session.OffRecording());
 	const size_t snapshots = play.seeker.Taken();
 	const size_t reports = play.checkpoints.size();
@@ -216,18 +223,17 @@ TEST_CASE("no moment is kept off the recording, nor of a game the layout no long
 	TakenPlayback play(recording);
 	play.PlayTo(300);
 	// Nothing kept, nothing to put back.
-	CHECK(play.seeker.KeptFrame() == -1);
 	CHECK(play.seeker.PutBackKept(play.session) == -1);
 	CHECK(play.session.Frame() == 300);
 	play.Take();
 	play.PlayTaken(PlanOf(1), 0);
+	// Off the recording no moment is kept: the one kept stays the one put back.
 	CHECK_FALSE(play.seeker.Keep(play.session));
-	CHECK(play.seeker.KeptFrame() == 300);
 	CHECK(play.seeker.PutBackKept(play.session) == 300);
 	play.game.FailState();
 	CHECK_FALSE(play.seeker.Keep(play.session));
 	play.seeker.Reset();
-	CHECK(play.seeker.KeptFrame() == -1);
+	CHECK(play.seeker.PutBackKept(play.session) == -1);
 	// A session that plays no replay plays no taken frame.
 	MockFighter idle;
 	RollbackSession none(idle);

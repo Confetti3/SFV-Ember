@@ -52,7 +52,6 @@ public:
 	// nothing kept, where Before would take no state (off the recording, or a
 	// game the layout no longer describes).
 	bool Keep(const RollbackSession& session);
-	int KeptFrame() const { return kept_.frame; } // -1 before any
 	// Puts the kept moment back (Retry, Back to the replay); the frame the
 	// session stands at then, or -1 when none could be.
 	int PutBackKept(RollbackSession& session);

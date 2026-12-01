@@ -37,6 +37,7 @@
 // called from any thread.
 
 #include "core/PlaybackTakeover.hxx"
+#include "ember/PlaybackTurn.hxx"
 #include "core/ReplayFile.hxx"
 #include "core/ReplaySeeker.hxx"
 #include "core/RollbackSession.hxx"
@@ -48,7 +49,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <variant>
 
 namespace sfve::adapter {
 
@@ -78,26 +78,7 @@ std::filesystem::path SaveReplay(replay::Replay replay);
 // The battle a replay's launch loaded binds: the replay armed by Watch now,
 // once; null when none is armed.
 std::shared_ptr<const replay::Replay> TakeArmedReplay();
-// What the playback asks of one engine frame of its battle (PlaybackTurnFor).
-namespace turn {
-// Nothing: paused but for a step, a slower speed's held call, a takeover's
-// round over, or its moment just put back.
-struct Hold {};
-// One frame of the recording, by the transport.
-struct Recording {};
-// One frame of a takeover, on these inputs in place of the recording's
-// (RollbackSession::StepTaken).
-struct Taken {
-	FrameInputs inputs;
-};
-// A seek on its way: play on to `goal`, at most
-// sf4e::replaytransport::kMostSeekFrames updates this engine frame.
-struct Seek {
-	int goal = 0;
-};
-} // namespace turn
-using PlaybackTurn = std::variant<turn::Hold, turn::Recording, turn::Taken, turn::Seek>;
-// Each engine frame of the replay's battle, before its update: the
+// Each engine frame of the replay's battle, before its update (PlaybackTurn.hxx): the
 // transport's, the seeks' and the takeover's commands since the last, the
 // loop, and a takeover's round's end, taken against where the playback stands
 // (ReplaySeeker::Ground over `session`; `diagnostics`: a test's lagged or

@@ -61,6 +61,7 @@
 #include "core/ReplaySeeker.hxx"
 #include "core/RollbackSession.hxx"
 #include "core/StartAgreement.hxx"
+#include "ember/PlaybackTurn.hxx"
 #include "ember/RoomBattle.hxx"
 #include "mod/BattleMode.hxx"
 #include "mod/FramePacer.hxx"
@@ -76,7 +77,6 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <vector>
 
 namespace sfve::mod {
@@ -144,10 +144,9 @@ private:
 	// streamed and, while this copy is behind, a few more (SF4's
 	// SpectatorCatchUp), each through the decisions a fighter's frame takes.
 	void WatchFrames(SfvAdapter& adapter);
-	// One of them, or a replay's; false when no frame was played. `given`: a
-	// replay's takeover frame plays these inputs in place of the recording's
-	// (adapter::turn::Taken; RollbackSession::StepTaken).
-	bool WatchFrame(SfvAdapter& adapter, const std::optional<FrameInputs>& given = std::nullopt);
+	// One of them, or a replay's (`frame`: a takeover's on its own inputs, or
+	// the next as recorded; adapter::StepFor); false when no frame was played.
+	bool WatchFrame(SfvAdapter& adapter, const adapter::turn::Frame& frame = adapter::turn::Recording{});
 	// A replay's engine frame: what its playback asks of this one (ember/
 	// SfvPlayback.cxx, which puts back the states its seeks and takeover go
 	// back to, on the session through the seeker): nothing, a frame by the

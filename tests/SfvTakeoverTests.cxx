@@ -37,8 +37,16 @@ namespace turn = adapter::turn;
 // A turn's inputs when it is a takeover's frame (turn::Taken), else null.
 const FrameInputs* TakenInputs(const adapter::PlaybackTurn& next)
 {
-	const auto* taken = std::get_if<turn::Taken>(&next);
+	const auto* frame = std::get_if<turn::Frame>(&next);
+	const auto* taken = frame ? std::get_if<turn::Taken>(frame) : nullptr;
 	return taken ? &taken->inputs : nullptr;
+}
+
+// The turn plays a frame of the recording, by the transport.
+bool PlaysRecording(const adapter::PlaybackTurn& next)
+{
+	const auto* frame = std::get_if<turn::Frame>(&next);
+	return frame && std::holds_alternative<turn::Recording>(*frame);
 }
 
 // The recording: its battle reads no inputs in [kIgnoreFrom, kIgnoreTo), as a round's end.
@@ -90,18 +98,18 @@ struct Playback {
 	adapter::PlaybackTurn Turn(PackedInput pad = 0)
 	{
 		const adapter::PlaybackTurn next = adapter::PlaybackTurnFor(session, seeker, diagnostics, MockSight(game, pad));
+		if (const auto* frame = std::get_if<turn::Frame>(&next)) Frame(*frame);
 		if (const auto* seek = std::get_if<turn::Seek>(&next)) {
-			for (unsigned played = 0; session.Frame() < seek->goal && played < rt::kMostSeekFrames; played++) Frame(nullptr);
-		} else if (!std::holds_alternative<turn::Hold>(next)) {
-			Frame(TakenInputs(next));
+			for (unsigned played = 0; session.Frame() < seek->goal && played < rt::kMostSeekFrames; played++) Frame(turn::Recording{});
 		}
 		return next;
 	}
-	void Frame(const FrameInputs* given)
+	// One frame, stepped as the netplay mode steps it (adapter::StepFor).
+	void Frame(const turn::Frame& frame)
 	{
 		seeker.Before(session, replay->frames);
 		const bool fight = game.InputsMatter();
-		REQUIRE((given ? session.StepTaken(*given) : session.Step(0)) == StepResult::Advanced);
+		REQUIRE(adapter::StepFor(session, frame) == StepResult::Advanced);
 		adapter::NotePlaybackFrame(session.Frame() - 1, fight, !session.OffRecording(), 0);
 	}
 	// The recording plays on to `frame`.
@@ -109,6 +117,17 @@ struct Playback {
 	{
 		for (int turns = 0; session.Frame() < frame && turns < 4 * kFrames; turns++) Turn();
 		REQUIRE(session.Frame() == frame);
+	}
+	// What the other fighter does lasts the process, as SF4's (the takeover's
+	// machine outlives a playback): F8 until it follows the replay again.
+	void FollowTheReplay()
+	{
+		Turn();
+		for (int i = 0; i < sf4e::takeover::OtherCount && View().plan.other != Other::FollowReplay; i++) {
+			Send(rt::Command::TakeoverOther);
+			Turn();
+		}
+		REQUIRE(View().plan.other == Other::FollowReplay);
 	}
 	const rt::View& View() const { return adapter::playback::View(); }
 	nlohmann::json Status() const
@@ -122,6 +141,7 @@ struct Playback {
 TEST_CASE("a take is refused outside the fight, and in it takes that fighter at 1x, paused or not")
 {
 	Playback play;
+	play.FollowTheReplay();
 	play.PlayTo(kIgnoreFrom + 10);
 	REQUIRE_FALSE(play.game.InputsMatter());
 	play.Send(rt::Command::TakeoverPrimary);
@@ -202,7 +222,7 @@ TEST_CASE("while a fighter is taken the transport and the seeks drop; F6 retries
 		CHECK(play.session.Frame() == 300);
 		CHECK(play.View().takeover == Phase::Off);
 		CHECK_FALSE(adapter::PlaybackTakenOver());
-		CHECK(std::holds_alternative<turn::Recording>(play.Turn()));
+		CHECK(PlaysRecording(play.Turn()));
 		play.PlayTo(kFrames);
 		CHECK_FALSE(play.session.Failed());
 		const nlohmann::json status = play.Status();
@@ -215,6 +235,7 @@ TEST_CASE("while a fighter is taken the transport and the seeks drop; F6 retries
 TEST_CASE("F8 changes what the other fighter does in any phase, and the dummy holds SFV's directions")
 {
 	Playback play;
+	play.FollowTheReplay();
 	play.PlayTo(300);
 	play.Send(rt::Command::TakeoverOther);
 	play.Turn();
@@ -334,6 +355,7 @@ TEST_CASE("stopping the playback ends its takeover at once, as its end does")
 		CHECK_FALSE(adapter::PlaybackTakenOver());
 		CHECK(play.View().takeover == Phase::Off);
 		CHECK(play.Status()["takeover"]["phase"] == 0);
+		CHECK(play.Status()["takeover"]["frame"] == -1);
 	}
 	SUBCASE("the playback's end")
 	{
@@ -341,8 +363,33 @@ TEST_CASE("stopping the playback ends its takeover at once, as its end does")
 		CHECK_FALSE(adapter::PlaybackTakenOver());
 		CHECK(play.View().takeover == Phase::Off);
 		CHECK(play.Status()["takeover"]["phase"] == 0);
+		CHECK(play.Status()["takeover"]["frame"] == -1);
 		CHECK_FALSE(adapter::playback::Failed());
 	}
+}
+
+TEST_CASE("what the other fighter does carries into the next replay, as SF4's takeover keeps it, and each take sets the side")
+{
+	{
+		Playback play;
+		play.FollowTheReplay();
+		play.Send(rt::Command::TakeoverOther);
+		play.PlayTo(300);
+		play.Send(rt::Command::TakeoverSecondary);
+		play.Turn();
+		REQUIRE(play.View().plan.other == Other::Stand);
+		REQUIRE(play.View().plan.side == 1);
+	}
+	Playback next;
+	next.PlayTo(300);
+	CHECK(next.View().takeover == Phase::Off);
+	CHECK(next.View().plan.other == Other::Stand);
+	CHECK(next.Status()["takeover"]["frame"] == -1);
+	next.Send(rt::Command::TakeoverPrimary);
+	next.Turn();
+	CHECK(next.View().plan.side == 0);
+	CHECK(next.View().plan.other == Other::Stand);
+	CHECK(next.Status()["takeover"]["frame"] == 300);
 }
 
 } // namespace

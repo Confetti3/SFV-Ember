@@ -461,8 +461,23 @@ private:
 		FrameInputs inputs;
 	};
 	using WatchedFrame = std::variant<RunNext, HoldNext, GivenFrame>;
-	// A watcher's frame, and its state hashed as the fighters hash theirs.
+	// A watcher's frame, and its state hashed as the fighters hash theirs: one
+	// way to play it for each kind (Watch).
 	StepResult StepWatched(const WatchedFrame& next);
+	StepResult Watch(const RunNext&);
+	StepResult Watch(const HoldNext& hold);
+	StepResult Watch(const GivenFrame& given);
+	// The next frame of P1's stream or of the recording (`held`: the game
+	// holds it), its inputs in `inputs`: Advanced when it can be played, else
+	// Waiting or Failed.
+	StepResult NextWatched(bool held, FrameInputs* inputs);
+	// A watched frame on `inputs`: run, or held with them (`onInputs`); then
+	// counted and hashed (EndWatched). Frame 0's state is hashed before the
+	// first (HashWatchedStart).
+	StepResult RunWatched(const FrameInputs& inputs);
+	StepResult HoldWatched(const FrameInputs& inputs, const std::function<void(const FrameInputs&)>& onInputs);
+	StepResult EndWatched();
+	void HashWatchedStart();
 	// Step and StepHeld's bodies; the public ones count the Waiting results.
 	StepResult StepBody(PackedInput localInput);
 	StepResult StepHeldBody(PackedInput localInput, const std::function<void(const FrameInputs&)>& onInputs);

@@ -8,14 +8,13 @@ namespace takeover = sf4e::takeover;
 
 void PlaybackTakeover::Begin(const ReplayFrames& recording, int frame)
 {
-	from_ = frame;
-	roundEnd_ = reach::FightEnd(recording, frame);
+	round_ = Round{frame, reach::FightEnd(recording, frame)};
 }
 
 FrameInputs PlaybackTakeover::Inputs(const takeover::Plan& plan, const ReplayFrames& recording, int frame, const Sight& sight) const
 {
 	const int side = plan.side, other = 1 - side;
-	const bool recorded = frame >= from_ && frame < roundEnd_;
+	const bool recorded = round_ && frame >= round_->from && frame < round_->end;
 	// What the other fighter does: the plan's, but a dummy that cannot tell
 	// where the player's fighter stands stands.
 	const std::optional<float>& mine = sight.stageX[side];
