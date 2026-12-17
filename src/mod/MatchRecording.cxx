@@ -9,11 +9,28 @@
 
 namespace sfve::mod {
 
+namespace {
+
+replay::Game GameOf(const MatchResult& result)
+{
+	replay::Game game;
+	game.decided = result.decided;
+	game.winner = result.winner;
+	game.wins[0] = result.wins[0];
+	game.wins[1] = result.wins[1];
+	game.rounds = result.rounds;
+	game.bestOf = result.bestOf;
+	return game;
+}
+
+} // namespace
+
 void MatchRecording::Start()
 {
 	recorder_.Start();
 	recording_ = {};
 	recordingWhole_ = false;
+	inProgress_.reset();
 }
 
 void MatchRecording::Confirm(const RollbackSession* session)
@@ -29,19 +46,18 @@ void MatchRecording::NoteGame(int endFrame)
 	if (!recorder_.Active()) return;
 	const std::optional<MatchResult> result = DecidedMatchResult();
 	replay::Game game;
-	if (result) {
-		game.decided = result->decided;
-		game.winner = result->winner;
-		game.wins[0] = result->wins[0];
-		game.wins[1] = result->wins[1];
-		game.rounds = result->rounds;
-		game.bestOf = result->bestOf;
-	}
+	if (result) game = GameOf(*result);
 	game.endFrame = endFrame;
 	recording_.games.push_back(game);
 }
 
-void MatchRecording::Finish()
+void MatchRecording::NoteInProgress(const MatchResult& result)
+{
+	if (!recorder_.Active()) return;
+	inProgress_ = GameOf(result);
+}
+
+void MatchRecording::Finish(int endFrame)
 {
 	if (!recorder_.Active()) return;
 	recorder_.Stop();
@@ -57,7 +73,9 @@ void MatchRecording::Finish()
 		Log("netplay: the battle played no frame; no replay of it");
 		return;
 	}
-	if (!replay::WorthKeeping(r.header)) {
+	std::optional<replay::Game> inProgress = inProgress_;
+	if (inProgress) inProgress->endFrame = endFrame;
+	if (!replay::CloseRecording(r.header, inProgress)) {
 		Log("netplay: no round was won; the battle's replay is not saved");
 		return;
 	}

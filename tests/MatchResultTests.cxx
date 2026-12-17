@@ -50,6 +50,21 @@ TEST_CASE("a match won two rounds to none")
 		R"({"decided":true,"winner":0,"bestOf":3,"wins":[2,0],"rounds":[{"winner":0,"finish":"ko"},{"winner":0,"finish":"critical art"}]})");
 }
 
+TEST_CASE("an undecided match still counts the rounds won in it")
+{
+	MatchData m;
+	m.Set(bd::kRoundsSetting, 3);
+	m.Set(bd::kRoundCount, 2);
+	m.Round(0, bd::kCauseKo, 0, 1);
+	m.Round(1, bd::kCauseKo, 1, 1);
+	// No kDecided and no kMatchWinner: the match is still in progress.
+	const MatchResult r = ReadMatchResult(m.bytes.data());
+	CHECK_FALSE(r.decided);
+	REQUIRE(r.rounds == 2);
+	CHECK(r.wins[0] == 1);
+	CHECK(r.wins[1] == 1);
+}
+
 TEST_CASE("a round nobody wins counts for both sides, as the game counts it")
 {
 	MatchData m;

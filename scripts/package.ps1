@@ -238,6 +238,7 @@ Stage (Join-Path $emberRoot 'assets\flags\LICENSE') 'notices\flag-icons-MIT.txt'
 Stage (Join-Path $emberRoot 'LICENSE') 'notices\Ember-LICENSE.txt'
 Stage (Join-Path $emberRoot 'ATTRIBUTION.md') 'notices\Ember-ATTRIBUTION.md'
 Stage (Join-Path $repo 'LICENSE') 'notices\SFV-Ember-LICENSE.txt'
+Stage (Join-Path $repo 'THIRD_PARTY_NOTICES.md') 'notices\Polarity-MIT.txt'
 if ($IsWindows) {
 & python (Join-Path $emberRoot 'scripts\collect-notices.py') --build-dir $BuildDir --output (Join-Path $destination 'notices\THIRD_PARTY_LICENSES.txt') `
 	--product 'SFV Ember' --native cli11 detours fmt ggpo imgui minhook nlohmann-json spdlog xxhash zlib | Out-Host

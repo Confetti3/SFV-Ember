@@ -19,6 +19,7 @@
 #include "mod/GameScene.hxx"
 #include "mod/Log.hxx"
 #include "mod/MatchEnd.hxx"
+#include "mod/MatchResult.hxx"
 #include "mod/SfvBattleLayouts.hxx"
 #include "mod/VersusLaunch.hxx"
 
@@ -83,7 +84,7 @@ void NetplayMode::NewBattle(SfvAdapter& adapter)
 	// A battle that never got back to the main menu: its replay is saved,
 	// or its playback ends, before the next binds.
 	ConfirmRecording();
-	recording_.Finish();
+	recording_.Finish(SessionFrame());
 	if (room_.Replaying()) adapter::EndPlayback("another battle began");
 	auto session = std::make_unique<RollbackSession>(adapter);
 	room_.Bind(session_.get(), *session, adapter, [this](const char* why) {
@@ -139,6 +140,17 @@ void NetplayMode::Frame(SfvAdapter& adapter)
 		adapter.RunOriginal();
 		return;
 	}
+	StepFrame(adapter);
+	// The game in progress, read while the battle's match data is alive:
+	// Finish runs after the main menu has taken the battle's state away, or
+	// after the next battle has bound its own in the adapter.
+	if (recording_.Active()) {
+		if (const uint8_t* data = adapter.BattleData()) recording_.NoteInProgress(ReadMatchResult(data));
+	}
+}
+
+void NetplayMode::StepFrame(SfvAdapter& adapter)
+{
 	// The frames the last steps made final, for the replay.
 	ConfirmRecording();
 	if (replay_ && adapter::TakePlaybackStop()) {
@@ -159,7 +171,7 @@ void NetplayMode::Frame(SfvAdapter& adapter)
 		Leave();
 	}
 	switch (phase_) {
-	case netplay::Phase::Unbound: return; // returned above
+	case netplay::Phase::Unbound: return; // Frame steps only a bound battle
 	case netplay::Phase::Leaving:
 	case netplay::Phase::Left: return HoldWhileLeaving();
 	case netplay::Phase::Preparing:
@@ -442,13 +454,20 @@ void NetplayMode::PollBattle()
 		adapter::EndPlayback(replayEnd_.empty() ? "the battle went back to the main menu" : replayEnd_);
 		replay_.reset();
 	}
-	recording_.Finish();
+	recording_.Finish(SessionFrame());
 	Enter(netplay::Event::BackAtMenu);
 }
 
 void NetplayMode::ConfirmRecording()
 {
 	recording_.Confirm(session_ ? session_.get() : drain_.get());
+}
+
+int NetplayMode::SessionFrame() const
+{
+	if (session_) return session_->Frame();
+	if (drain_) return drain_->Frame();
+	return -1;
 }
 
 void NetplayMode::Leave()
