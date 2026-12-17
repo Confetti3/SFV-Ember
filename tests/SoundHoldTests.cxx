@@ -9,6 +9,7 @@
 #include "mod/SfvOffsets.hxx"
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 #include <utility>
 
@@ -34,6 +35,13 @@ SoundEvent Added(std::wstring id, SoundFlow flow)
 SoundEvent Removed(std::wstring id)
 {
 	return {SoundEventKind::Removed, SoundFlow::Unknown, SoundRole::Console, SoundState::Unknown, std::move(id)};
+}
+
+int32_t Rel32(const uint8_t* at)
+{
+	int32_t value = 0;
+	std::memcpy(&value, at, sizeof(value));
+	return value;
 }
 
 } // namespace
@@ -147,4 +155,32 @@ TEST_CASE("the sound lock and unlock sites are in the build table with Polarity'
 		CHECK(std::any_of(build->sites, build->sites + build->siteCount,
 			[site](const CodeSite& listed) { return listed.rva == site->rva; }));
 	}
+}
+
+TEST_CASE("the hold requires a verified armed build and the game's sound object")
+{
+	int sound = 0;
+	const void* present = &sound;
+	CHECK(SoundHoldReadiness(true, true, present) == SoundHoldOutcome::Hold);
+	// Before the game's initializer stores the sound object, an output
+	// change is only logged.
+	CHECK(SoundHoldReadiness(true, true, nullptr) == SoundHoldOutcome::SoundNotUp);
+	// An unverified build never holds, whatever the object; nor does a
+	// disarmed hold (the game's exit).
+	CHECK(SoundHoldReadiness(false, true, present) == SoundHoldOutcome::Skip);
+	CHECK(SoundHoldReadiness(false, true, nullptr) == SoundHoldOutcome::Skip);
+	CHECK(SoundHoldReadiness(false, false, present) == SoundHoldOutcome::Skip);
+	CHECK(SoundHoldReadiness(true, false, present) == SoundHoldOutcome::Skip);
+}
+
+TEST_CASE("the sound lock and unlock load the same sound object global")
+{
+	// Both instructions are `mov rcx, [rip+disp]`: the next instruction is 7
+	// bytes after the mov, and the displacement is in the CodeSite bytes
+	// that BuildCheck verifies. The computed targets are 0x3DE1CB8.
+	const uint32_t lockTarget = sfv::kSoundLock.rva + 4 + 7 + static_cast<uint32_t>(Rel32(sfv::kSoundLock.bytes + 7));
+	CHECK(lockTarget == sfv::kSoundObject);
+	const uint32_t unlockTarget = sfv::kSoundUnlock.rva + 7 + static_cast<uint32_t>(Rel32(sfv::kSoundUnlock.bytes + 3));
+	CHECK(unlockTarget == sfv::kSoundObject);
+	CHECK(sfv::kSoundObject == 0x3DE1CB8);
 }

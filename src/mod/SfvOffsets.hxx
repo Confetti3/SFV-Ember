@@ -599,6 +599,14 @@ constexpr CodeSite kSoundLock{"SoundLock", 0x914F8,
 	{0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x0D, 0xB5, 0x07, 0xD5, 0x03, 0xE8, 0xBC, 0xC7, 0x08, 0x00}};
 constexpr CodeSite kSoundUnlock{"SoundUnlock", 0x91514,
 	{0x48, 0x8B, 0x0D, 0x9D, 0x07, 0xD5, 0x03, 0xFF, 0x0D, 0x93, 0x07, 0xD5, 0x03, 0xE9, 0xF6, 0xC7}};
+
+// The CRI sound object pointer that both sound sites load with
+// `mov rcx, [rip+disp]` (0x914FC and 0x91514; the computed targets are both
+// 0x3DE1CB8). The displacements are in kSoundLock's and kSoundUnlock's
+// Checked bytes, so BuildCheck pins this global too. It is zero until the
+// game's sound initializer (rva 0x91528) stores it; SoundHold reads it at
+// each hold and never calls the lock or unlock while it is null.
+constexpr uint32_t kSoundObject = 0x3DE1CB8; // data rva: CRI sound object*
 constexpr CodeSite kSites[] = {kBattleFrameUpdate, kBattleFrameCtor, kInputRecord, kPadsAny, kRollbackUnitPre, kGetManager, kFlowMessage,
 	kFindUnit, kFindPart, kProjectileReleasable, kAddBattleTask, kGameInstance, kGetBattleData, kGameAlloc, kShowErrorDialog, kShowNamedDialog, kChangeSceneState, kSceneManagerTick, kTitleLeaveStep,
 	kJumpMessageClass, kJumpStateClass, kNewObject, kJumpCopyPlayers, kGetBattleFlow, kEnsureLoader, kGameData,

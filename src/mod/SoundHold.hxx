@@ -22,7 +22,9 @@
 // without an audio device. StartSoundHold runs from the mod's start; the hold
 // is enabled only after BuildCheck verified this build's sites (SfvOffsets'
 // kSoundLock and kSoundUnlock, with Polarity's signatures). A mismatched
-// build stays log-only and calls nothing.
+// build stays log-only and calls nothing. The mod starts before the game's
+// initializer has stored the CRI sound object (rva 0x3DE1CB8); each hold
+// reads it, and while it is null an output change is only logged.
 
 #include <string>
 #include <utility>
@@ -47,6 +49,20 @@ struct SoundDecision {
 	bool log = false;
 	bool hold = false;
 };
+
+// What a device change does now: nothing (the build is not verified or the
+// hold was disarmed), a log that the game's sound is not up yet (the lock's
+// object is null), or a hold.
+enum class SoundHoldOutcome { Skip, SoundNotUp, Hold };
+
+// The arming/readiness decision for one change. `soundObject` is the game's
+// CRI sound object read once for this hold. Only a verified, still-armed
+// build with the object present holds; an armed build without it does not.
+inline SoundHoldOutcome SoundHoldReadiness(bool verified, bool armed, const void* soundObject)
+{
+	if (!verified || !armed) return SoundHoldOutcome::Skip;
+	return soundObject ? SoundHoldOutcome::Hold : SoundHoldOutcome::SoundNotUp;
+}
 
 // The hold's rules, apart from COM (Polarity's audio_devices.cpp): a changed
 // default render output is logged and held once per id; a render output's

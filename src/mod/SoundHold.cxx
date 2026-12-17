@@ -4,6 +4,7 @@
 
 #include "mod/GameExit.hxx"
 #include "mod/GameImage.hxx"
+#include "mod/GameMemory.hxx"
 #include "mod/Log.hxx"
 #include "mod/SfvOffsets.hxx"
 
@@ -37,7 +38,9 @@ HANDLE s_wake = nullptr;
 HANDLE s_stop = nullptr;
 std::atomic<bool> s_started{false};
 std::atomic<bool> s_running{false};
+std::atomic<bool> s_verified{false};
 std::atomic<bool> s_armed{false};
+std::atomic<bool> s_notUpLogged{false};
 std::atomic<SoundLockFn> s_lock{nullptr};
 std::atomic<SoundLockFn> s_unlock{nullptr};
 
@@ -224,11 +227,33 @@ void LogDefault(IMMDeviceEnumerator* devices, SoundPolicy& policy)
 	device->Release();
 }
 
+// The game's CRI sound object, or null before its initializer (rva 0x91528)
+// has stored it. Read once for each hold.
+const void* SoundObject()
+{
+	uintptr_t object = 0;
+	const void* at = reinterpret_cast<const void*>(GameBase() + sfv::kSoundObject);
+	return TryRead(at, &object) ? reinterpret_cast<const void*>(object) : nullptr;
+}
+
 // Takes the middleware's lock for kHoldMs. A change that comes in meanwhile
-// holds again once this hold ends.
+// holds again once this hold ends. The object is read once for the whole
+// hold: the lock and unlock both need it, and the game's exit waits for this
+// thread before the sound object can be torn down.
 void HoldSound()
 {
-	if (!s_armed.load(std::memory_order_acquire)) return;
+	const bool armed = s_armed.load(std::memory_order_acquire);
+	if (!armed) return;
+	const bool verified = s_verified.load(std::memory_order_acquire);
+	const void* soundObject = SoundObject();
+	switch (SoundHoldReadiness(verified, armed, soundObject)) {
+	case SoundHoldOutcome::Skip: return;
+	case SoundHoldOutcome::SoundNotUp:
+		if (!s_notUpLogged.exchange(true, std::memory_order_acq_rel))
+			Log("sound: the game's sound is not up yet; output change only logged");
+		return;
+	case SoundHoldOutcome::Hold: break;
+	}
 	const SoundLockFn lock = s_lock.load(std::memory_order_relaxed);
 	const SoundLockFn unlock = s_unlock.load(std::memory_order_relaxed);
 	if (!lock || !unlock) return;
@@ -317,7 +342,10 @@ void StartSoundHold()
 		s_running.store(false);
 		return;
 	}
-	OnGameExit({[] { SetEvent(s_stop); }, [] { return !s_running.load(); }, nullptr});
+	OnGameExit({[] {
+		s_armed.store(false, std::memory_order_release);
+		SetEvent(s_stop);
+	}, [] { return !s_running.load(); }, nullptr});
 	const HANDLE thread = CreateThread(nullptr, 0, ListenThread, nullptr, 0, nullptr);
 	if (thread) CloseHandle(thread);
 	else {
@@ -328,6 +356,7 @@ void StartSoundHold()
 
 void EnableSoundHold()
 {
+	s_verified.store(true, std::memory_order_release);
 	s_lock.store(GameFn<SoundLockFn>(sfv::kSoundLock));
 	s_unlock.store(GameFn<SoundLockFn>(sfv::kSoundUnlock));
 	s_armed.store(true, std::memory_order_release);
