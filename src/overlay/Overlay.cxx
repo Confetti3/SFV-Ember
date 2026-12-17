@@ -73,6 +73,10 @@ std::atomic<bool> s_haveTap;
 std::atomic<bool> s_rollsBack{false};
 // Render thread only, from PresentThrough.
 PresentSync s_presentSync;
+// The swap chain whose SwapEffect and Windowed flag the log last gave: a
+// windowed flip-model chain may still be paced by DWM at the display's rate
+// with Present's sync interval at 0. Render thread only.
+IDXGISwapChain* s_pacedChain = nullptr;
 
 // What the render thread last published, for the window procedure.
 std::atomic<bool> s_shown;
@@ -429,9 +433,14 @@ HRESULT PresentThrough(PresentFn next, IDXGISwapChain* swap, UINT syncInterval, 
 	// as decided above; every other display and every mode that does not roll
 	// back keeps the interval the game asked for.
 	UINT sync = syncInterval;
-	if (drawsOnWindow && s_rollsBack)
-		sync = s_presentSync.Interval(desc.OutputWindow, syncInterval, GetTickCount64(),
-			{swap, static_cast<UINT>(desc.SwapEffect), desc.Windowed != FALSE});
+	if (drawsOnWindow && s_rollsBack) {
+		sync = s_presentSync.Interval(desc.OutputWindow, syncInterval, GetTickCount64());
+		if (swap != s_pacedChain) {
+			s_pacedChain = swap;
+			Log("display: swap chain %p: SwapEffect %u, Windowed %d", (void*)swap, static_cast<UINT>(desc.SwapEffect),
+				desc.Windowed ? 1 : 0);
+		}
+	}
 	const HRESULT result = next(swap, sync, flags);
 	t_presenting = false;
 	return result;

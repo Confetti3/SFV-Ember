@@ -33,16 +33,7 @@ PresentSync::PresentSync() : monitorOf_(&MonitorOfWindow), readHz_(&CurrentRefre
 
 PresentSync::PresentSync(MonitorOf monitorOf, ReadHz readHz) : monitorOf_(monitorOf), readHz_(readHz) {}
 
-bool PresentSync::FirstSightOf(const SwapChainInfo& chain)
-{
-	if (!chain.chain) return false;
-	for (const LoggedChain& seen : chains_)
-		if (seen.chain == chain.chain && seen.swapEffect == chain.swapEffect && seen.windowed == chain.windowed) return false;
-	chains_.push_back({chain.chain, chain.swapEffect, chain.windowed});
-	return true;
-}
-
-UINT PresentSync::Interval(HWND window, UINT asked, unsigned long long nowMs, const SwapChainInfo& chain)
+UINT PresentSync::Interval(HWND window, UINT asked, unsigned long long nowMs)
 {
 	const HMONITOR monitor = monitorOf_(window);
 	const bool moved = !haveRead_ || window != window_ || monitor != monitor_;
@@ -67,12 +58,6 @@ UINT PresentSync::Interval(HWND window, UINT asked, unsigned long long nowMs, co
 				Log("display: refresh rate unknown; presenting as the game asks");
 		}
 	}
-	// Once per swap chain, beside the display's line: the chain's own shape
-	// tells whether DWM may still pace a windowed flip-model chain at the
-	// display's rate even with Present's sync interval at 0.
-	if (FirstSightOf(chain))
-		Log("display: swap chain %p: SwapEffect %u, Windowed %d", const_cast<void*>(chain.chain), chain.swapEffect,
-			chain.windowed ? 1 : 0);
 	return SyncIntervalFor(asked, hz_);
 }
 
