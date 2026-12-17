@@ -1,15 +1,17 @@
 // Fight chat over SFV's room games (SfvFightChat, mod/FightInputHold.hxx),
-// checked without the game: what each hold keeps of the fight's input; the
-// hold the pad's update gives the fight; and the seat the shell draws fight
-// chat at, for a fighter, a watcher, P1's session kept for its watchers and a
-// replay.
+// checked without the game: what each hold keeps of the fight's input, the
+// library's message box that takes the message key, and the seat the shell
+// draws fight chat at, for a fighter, a watcher, P1's session kept for its
+// watchers and a replay.
 
 #include <doctest/doctest.h>
 
 #include "ember/SfvFightChat.hxx"
-#include "common/FightChatInput.hxx"
+#include "common/FightCompose.hxx"
+#include "common/WindowKey.hxx"
 #include "mod/FightInputHold.hxx"
 #include "mod/IntroSkip.hxx"
+#include "sf4e/sf4e__FightChat.hxx"
 
 #include <memory>
 
@@ -18,7 +20,7 @@ using sfve::adapter::FightChatSeatOf;
 using sfve::mod::input::FightInputHold;
 using sfve::mod::input::Withhold;
 namespace in = sfve::mod::input;
-namespace pad = sf4e::input;
+namespace input = sf4e::input;
 
 namespace {
 
@@ -39,33 +41,37 @@ facade::PresentationSnapshot Frame(bool session, bool fighter, bool watched)
 
 } // namespace
 
-TEST_CASE("a hold keeps all of the player's input, its directions, or nothing")
+TEST_CASE("a hold keeps all of the player's input or nothing")
 {
 	const PackedInput played = in::kUp | in::kRight | in::kLP | in::kHK;
 	CHECK(Withhold(played, FightInputHold::None) == played);
-	CHECK(Withhold(played, FightInputHold::Directions) == (in::kLP | in::kHK));
-	CHECK(Withhold(in::kUp | in::kDown | in::kLeft | in::kRight, FightInputHold::Directions) == 0u);
 	CHECK(Withhold(played, FightInputHold::All) == 0u);
-	// In the scenes only the skip request counts: the chord leaves it, and a
-	// press made while typing skips nothing.
-	CHECK(Withhold(sfve::mod::intro_skip::kSkipBit | in::kDown, FightInputHold::Directions) == sfve::mod::intro_skip::kSkipBit);
+	// In the scenes only the skip request counts: a press made while typing
+	// skips nothing.
+	CHECK(Withhold(sfve::mod::intro_skip::kSkipBit | in::kDown, FightInputHold::None) == (sfve::mod::intro_skip::kSkipBit | in::kDown));
 	CHECK(Withhold(sfve::mod::intro_skip::kSkipBit | in::kLP, FightInputHold::All) == 0u);
+	in::HoldFightInput(FightInputHold::All);
+	CHECK(in::FightInputHeld() == FightInputHold::All);
+	in::HoldFightInput(FightInputHold::None);
+	CHECK(in::FightInputHeld() == FightInputHold::None);
 }
 
-TEST_CASE("the pad's update gives the fight all, its directions or nothing")
+TEST_CASE("the fight chat message box takes its key only while nothing of Ember's holds the window")
 {
-	CHECK(sfve::adapter::FightInputHoldOf(true, {}) == FightInputHold::All);
-	CHECK(sfve::adapter::FightInputHoldOf(true, {1, pad::NativeChord}) == FightInputHold::All);
-	CHECK(sfve::adapter::FightInputHoldOf(false, {0, pad::NativeChord}) == FightInputHold::Directions);
-	CHECK(sfve::adapter::FightInputHoldOf(false, {}) == FightInputHold::None);
-	// The library's pad update as SFV runs it: Back holds the directions and a direction sends its line.
-	pad::FightChatInput chat;
-	CHECK(sfve::adapter::FightInputHoldOf(false, chat.SamplePad(true, false, pad::PhysicalBack)) == FightInputHold::Directions);
-	CHECK(sfve::adapter::FightInputHoldOf(false, chat.SamplePad(true, false, pad::PhysicalBack | pad::PhysicalUp)) == FightInputHold::Directions);
-	CHECK(chat.TakeQuickLines() == (1u << 0));
-	// Quick lines off (a watcher, Chat in matches Off): Back and a direction are the fighter's.
-	CHECK(sfve::adapter::FightInputHoldOf(false, chat.SamplePad(false, false, pad::PhysicalBack | pad::PhysicalRight)) == FightInputHold::None);
-	CHECK(chat.TakeQuickLines() == 0u);
+	input::FightCompose& chat = sf4e::overlay::FightChat();
+	chat.Offer(0);
+	CHECK_FALSE(chat.Open());
+	constexpr unsigned long long Enter = 0x0D; // VK_RETURN
+	// Offered on Enter: its key opens the box only while nothing of Ember's
+	// holds the window's keys. Releases and other keys are not the box's.
+	chat.Offer(static_cast<unsigned>(Enter));
+	CHECK_FALSE(chat.TakeMessage(input::WindowKeyUp, Enter, 1, true));
+	CHECK_FALSE(chat.TakeMessage(input::WindowKeyDown, 0x41, 1, true));
+	CHECK_FALSE(chat.TakeMessage(input::WindowKeyDown, Enter, 1, false));
+	CHECK(chat.TakeMessage(input::WindowKeyDown, Enter, 1, true));
+	CHECK(chat.Open());
+	chat.Offer(0);
+	CHECK_FALSE(chat.Open());
 }
 
 TEST_CASE("fight chat's seat: a room's game this copy fights or watches, clear while nothing is over it")

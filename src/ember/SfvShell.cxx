@@ -19,6 +19,7 @@
 #include "ember/SfvTraining.hxx"
 #include "ember/SfvTrainingHost.hxx"
 #include "mod/ControlPipe.hxx"
+#include "mod/FightInputHold.hxx"
 #include "mod/GameThread.hxx"
 #include "mod/Log.hxx"
 #include "overlay/Overlay.hxx"
@@ -88,7 +89,7 @@ bool NativeMenuLocked(const Snapshot& snapshot)
 // Training lab's controls, or a fight's message box. Any thread.
 bool CapturesInput(bool menu)
 {
-	return input::CapturesInput(menu, TrainingControls(), sf4e::overlay::FightChat().Box());
+	return input::CapturesInput(menu, TrainingControls(), sf4e::overlay::FightChat());
 }
 
 // The pad's View (XINPUT_GAMEPAD_BACK): go now on Training's call.
@@ -531,9 +532,6 @@ overlay::OverlayUi::Shown Draw()
 	if (!shell.frame) return {};
 	const Snapshot& snapshot = *shell.frame->runtime;
 	auto& presentation = shell.presentation;
-	// The quick lines asked for since the last frame: sent below while Ember is
-	// hidden, dropped while it is shown rather than sent after their moment.
-	const unsigned quickLines = sf4e::overlay::FightChat().TakeQuickLines();
 	if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) presentation.Toggle("F10");
 	sf4e::ui::SetMenuInput({shell.navigation.Buttons(), ImGui::GetTime()});
 	// The runtime fills the sample only while the pad can drive the menu; a
@@ -569,7 +567,7 @@ overlay::OverlayUi::Shown Draw()
 		scope.Apply(fade);
 		if (close) presentation.Close(close);
 	} else {
-		shell.host.Background(snapshot, shell.game, quickLines, chatSeat);
+		shell.host.Background(snapshot, shell.game, chatSeat);
 		DrawOpenHint(snapshot, presentation);
 		// The shell's ground going, over the game it uncovers.
 		if (fade < 1.f) {
@@ -668,7 +666,7 @@ bool TakesMessage(unsigned message, unsigned long long w, long long l)
 {
 	if (message == WM_ACTIVATEAPP && !w) {
 		s_goNowKey.Reset();
-		sf4e::overlay::FightChat().Box().Offer(0);
+		sf4e::overlay::FightChat().Offer(0);
 	}
 	if (message == WM_ACTIVATEAPP) TrainingFocus(w != 0);
 	if (!EmberRuntimeRunning()) return false;
@@ -688,10 +686,9 @@ bool TakesMessage(unsigned message, unsigned long long w, long long l)
 		if (message == WM_KEYDOWN) mod::Log("shell: go now on the Training call (Enter)");
 		return true;
 	}
-	// Fight chat's keys while nothing of Ember's holds the window's (the
-	// library's FightChatInput decides): in a fight this copy plays, F1 to F4
-	// send a quick line, and where the box is offered its key opens it.
-	return sf4e::overlay::FightChat().TakeKey(message, w, l, overlay::GameWindowFocused() && !CapturesInput(s_menuPads.Holds()));
+	// Fight chat's message key while nothing of Ember's holds the window's (the
+	// library's FightCompose decides): where the box is offered its key opens it.
+	return sf4e::overlay::FightChat().TakeMessage(message, w, l, overlay::GameWindowFocused() && !CapturesInput(s_menuPads.Holds()));
 }
 
 // The game's window: Import replay's picker opens over it (and not over an
@@ -747,11 +744,11 @@ void InstallEmberShell()
 		if (const auto snapshot = facade::GetRuntimeSnapshotShared()) FollowRandomFighter(*snapshot);
 		return true;
 	});
-	// Fight chat's pad (SfvFightChat): each frame, before the battle's, the
-	// quick line chord on the gameplay pad, and what the fight's input gives
-	// up to Ember (mod/FightInputHold.hxx).
+	// What the fight's input gives up to Ember (mod/FightInputHold.hxx): each
+	// frame, before the battle's, all of it while Ember holds the game's input
+	// (its menu, the Training lab's controls or a fight's message box).
 	mod::RunEachGameFrame([] {
-		UpdateFightChatPad(CapturesInput(s_menuPads.Holds()));
+		mod::input::HoldFightInput(CapturesInput(s_menuPads.Holds()) ? mod::input::FightInputHold::All : mod::input::FightInputHold::None);
 		return true;
 	});
 	mod::RegisterStatus("shell", StatusJson);
@@ -769,7 +766,7 @@ void InstallEmberShell()
 	ui.windowFound = WindowFound;
 	// The overlay gone from the game's swap chain, as SF4's display reset: a
 	// fight's message box closes, so it holds neither the keys nor the fighter.
-	ui.detached = [] { sf4e::overlay::FightChat().Box().Offer(0); };
+	ui.detached = [] { sf4e::overlay::FightChat().Offer(0); };
 	overlay::SetOverlayUi(std::move(ui));
 }
 

@@ -135,6 +135,10 @@ TEST_CASE("Auto delay recommends with SFV's own bands, SF4's left as they were")
 	// A tail one band worse is tolerated; two bands worse raises it.
 	CHECK(sf4e::RecommendedInputDelay(bands, sf4e::RoundTrip{120, 166}) == 2);
 	CHECK(sf4e::RecommendedInputDelay(bands, sf4e::RoundTrip{120, 167}) == 3);
+	// A game's ping from GGPO reads one frame above the link: the game-ping
+	// path gives that poll overshoot back before SFV's bands apply.
+	CHECK(sf4e::RecommendedInputDelayForGamePing(bands, sf4e::RoundTrip{117, 117}) == 1);
+	CHECK(sf4e::RecommendedInputDelayForGamePing(sf4e::Sf4InputDelayBands, sf4e::RoundTrip{117, 117}) == 2);
 	// Balanced holds at its 3 frames past 166 ms; a chosen delay goes higher.
 	CHECK(sf4e::AutoInputDelay(sf4e::RecommendedInputDelay(bands, sf4e::RoundTrip{190, 190})) == sf4e::AutoInputDelayMaximum);
 }

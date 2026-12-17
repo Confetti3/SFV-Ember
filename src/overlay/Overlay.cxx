@@ -188,7 +188,9 @@ std::wstring FolderOf(HMODULE module)
 // size than its window's client area.
 void FollowRenderSize(const DXGI_SWAP_CHAIN_DESC& desc)
 {
-	ImGui_ImplWin32_SetRenderSize((float)desc.BufferDesc.Width, (float)desc.BufferDesc.Height);
+	sf4e::ui::RenderArea area;
+	area.size = ImVec2(static_cast<float>(desc.BufferDesc.Width), static_cast<float>(desc.BufferDesc.Height));
+	ImGui_ImplWin32_SetRenderSize(area);
 }
 
 // SF4 Ember draws inside the game's own frame, before Present, so whatever

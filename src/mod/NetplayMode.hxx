@@ -31,9 +31,10 @@
 //
 // The local player's input is what the game computed from this copy's pad 0
 // (whichever side it plays), so button layouts apply before the input is
-// shared, less what Ember keeps of it (mod/FightInputHold.hxx: fight chat's
-// message box and quick line chord); or, for automated tests, seeded random
-// play (-sfve_mash=N), which needs no window focus.
+// shared, less what Ember keeps of it (mod/FightInputHold.hxx: Ember's menu,
+// the Training lab's controls and fight chat's message box); or, for
+// automated tests, seeded random play (-sfve_mash=N), which needs no window
+// focus.
 //
 // Rollback starts only in the fight. Outside it (intros, round calls, the KO
 // and results) the battle flow waits on presentation the snapshot does not

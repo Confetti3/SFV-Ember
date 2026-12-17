@@ -101,13 +101,13 @@ A display below 60 Hz plays at the right speed but may tear; set it to 60 Hz or 
 ## Build
 
 Needs Visual Studio 18 Build Tools (C++ x64), a vcpkg checkout next to this
-folder (`..\vcpkg`), and the Ember library: the `feat/ember-library` branch of
+folder (`..\vcpkg`), and the Ember library: the `s017/lib` branch of
 [SF4-Ember-Netplay](https://github.com/Confetti3/SF4-Ember-Netplay). This
-release builds against library commit `0db42cbbb`.
+release builds against library `s017/lib`.
 
 ```powershell
-git clone -b feat/ember-library https://github.com/Confetti3/SF4-Ember-Netplay ember-library
-git -C ember-library checkout 0db42cbbb
+git clone -b s017/lib https://github.com/Confetti3/SF4-Ember-Netplay ember-library
+git -C ember-library checkout s017/lib
 .\scripts\build.ps1 -EmberRoot ..\ember-library
 ```
 

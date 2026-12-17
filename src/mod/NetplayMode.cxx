@@ -291,8 +291,7 @@ PackedInput NetplayMode::LocalInput(SfvAdapter& adapter, int frame)
 {
 	// What Ember keeps of the player's own input this frame (FightInputHold.hxx):
 	// all of it while it holds the game's input, as fight chat's message box
-	// does, and the directions while a quick line chord has them. A test's
-	// script is not the player's.
+	// does. A test's script is not the player's.
 	const input::FightInputHold held = input::FightInputHeld();
 	if (!intro_skip::Scenes(adapter.FlowState(), adapter.MatchDecided())) {
 		// A scripted player's blocks of moves face the way its fighter does.
