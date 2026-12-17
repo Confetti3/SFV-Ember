@@ -333,9 +333,26 @@ void NoteSkippedWindow(HWND window, const char* why)
 	Log("overlay: not drawing on window %p (class \"%ls\"): %s", (void*)window, name, why);
 }
 
+// Whether this Present is on the window the overlay draws on: the game's own
+// visible top-level window and, once attached, the window of the swap chain
+// the overlay draws (`s_window`). Decided once per Present, before Draw, so
+// the drawing and the vsync skip agree; `skipped` is the log's reason when
+// false.
+bool DrawsOnGameWindow(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& desc, const char** skipped)
+{
+	if (!IsGameWindow(desc.OutputWindow)) {
+		*skipped = "not a visible top-level window of the game";
+		return false;
+	}
+	if (s_r.ready && s_r.swap != swap && desc.OutputWindow != s_window.load()) {
+		*skipped = "another window than the one the overlay draws on";
+		return false;
+	}
+	return true;
+}
+
 void Draw(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& desc)
 {
-	if (!IsGameWindow(desc.OutputWindow)) return NoteSkippedWindow(desc.OutputWindow, "not a visible top-level window of the game");
 	// The game's own Screen Mode full screen is exclusive: the chain says so.
 	// Others (BackgroundPlay, Borderless) leave the window alone then.
 	BOOL fullscreen = FALSE;
@@ -352,9 +369,6 @@ void Draw(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& desc)
 	}
 	if (!ui.draw) return; // no interface: nothing to draw
 	if (s_r.ready && s_r.swap != swap) {
-		if (desc.OutputWindow != s_window.load()) {
-			return NoteSkippedWindow(desc.OutputWindow, "another window than the one the overlay draws on");
-		}
 		Log("overlay: the game's swap chain changed");
 		Detach(ui);
 	}
@@ -403,14 +417,21 @@ HRESULT PresentThrough(PresentFn next, IDXGISwapChain* swap, UINT syncInterval, 
 	}
 	DXGI_SWAP_CHAIN_DESC desc{};
 	const bool haveDesc = SUCCEEDED(swap->GetDesc(&desc));
-	if (haveDesc) Draw(swap, desc);
+	const char* skipped = nullptr;
+	const bool drawsOnWindow = haveDesc && DrawsOnGameWindow(swap, desc, &skipped);
+	if (drawsOnWindow)
+		Draw(swap, desc);
+	else if (haveDesc)
+		NoteSkippedWindow(desc.OutputWindow, skipped);
 	// A display below 59 Hz cannot keep 60 frames a second up while Present
 	// waits for its vertical blank, so there the engine's own 60 fps limiter
-	// is the pacer (PresentSync.hxx). Every other display and every mode that
-	// does not roll back keeps the interval the game asked for.
+	// is the pacer (PresentSync.hxx). Only on the window the overlay draws on,
+	// as decided above; every other display and every mode that does not roll
+	// back keeps the interval the game asked for.
 	UINT sync = syncInterval;
-	if (haveDesc && s_rollsBack && IsGameWindow(desc.OutputWindow))
-		sync = s_presentSync.Interval(desc.OutputWindow, syncInterval);
+	if (drawsOnWindow && s_rollsBack)
+		sync = s_presentSync.Interval(desc.OutputWindow, syncInterval, GetTickCount64(),
+			{swap, static_cast<UINT>(desc.SwapEffect), desc.Windowed != FALSE});
 	const HRESULT result = next(swap, sync, flags);
 	t_presenting = false;
 	return result;
