@@ -4,6 +4,7 @@
 #include "mod/Log.hxx"
 #include "mod/WindowState.hxx"
 #include "overlay/BorderlessWindow.hxx"
+#include "overlay/PresentSync.hxx"
 #include "overlay/TextureUploaderD3D11.hxx"
 #include "overlay/WatchedFrame.hxx"
 
@@ -65,6 +66,13 @@ std::atomic<bool> s_haveUi;
 std::mutex s_tapMutex;
 PresentTap s_tap;              // as set; copied to the render thread under the mutex
 std::atomic<bool> s_haveTap;
+
+// The mode's battles roll back (mod::RollsBack): only then does Present skip
+// a slow display's vertical blank (PresentSync.hxx). Set by InstallOverlay
+// before the swap chain's hooks are in.
+std::atomic<bool> s_rollsBack{false};
+// Render thread only, from PresentThrough.
+PresentSync s_presentSync;
 
 // What the render thread last published, for the window procedure.
 std::atomic<bool> s_shown;
@@ -325,10 +333,8 @@ void NoteSkippedWindow(HWND window, const char* why)
 	Log("overlay: not drawing on window %p (class \"%ls\"): %s", (void*)window, name, why);
 }
 
-void Draw(IDXGISwapChain* swap)
+void Draw(IDXGISwapChain* swap, const DXGI_SWAP_CHAIN_DESC& desc)
 {
-	DXGI_SWAP_CHAIN_DESC desc{};
-	if (FAILED(swap->GetDesc(&desc))) return;
 	if (!IsGameWindow(desc.OutputWindow)) return NoteSkippedWindow(desc.OutputWindow, "not a visible top-level window of the game");
 	// The game's own Screen Mode full screen is exclusive: the chain says so.
 	// Others (BackgroundPlay, Borderless) leave the window alone then.
@@ -395,8 +401,17 @@ HRESULT PresentThrough(PresentFn next, IDXGISwapChain* swap, UINT syncInterval, 
 		}
 		if (tap) tap(swap);
 	}
-	Draw(swap);
-	const HRESULT result = next(swap, syncInterval, flags);
+	DXGI_SWAP_CHAIN_DESC desc{};
+	const bool haveDesc = SUCCEEDED(swap->GetDesc(&desc));
+	if (haveDesc) Draw(swap, desc);
+	// A display below 59 Hz cannot keep 60 frames a second up while Present
+	// waits for its vertical blank, so there the engine's own 60 fps limiter
+	// is the pacer (PresentSync.hxx). Every other display and every mode that
+	// does not roll back keeps the interval the game asked for.
+	UINT sync = syncInterval;
+	if (haveDesc && s_rollsBack && IsGameWindow(desc.OutputWindow))
+		sync = s_presentSync.Interval(desc.OutputWindow, syncInterval);
+	const HRESULT result = next(swap, sync, flags);
 	t_presenting = false;
 	return result;
 }
@@ -465,7 +480,7 @@ bool FindSwapChainFunctions(void** present, void** resizeBuffers)
 
 } // namespace
 
-bool InstallOverlay()
+bool InstallOverlay(bool rollsBack)
 {
 	void* present = nullptr;
 	void* resizeBuffers = nullptr;
@@ -473,6 +488,9 @@ bool InstallOverlay()
 		Log("overlay: no Direct3D 11 device to find the swap chain's functions; no overlay");
 		return false;
 	}
+	// Before the hooks are in: PresentThrough reads it as soon as Present can
+	// come through the hook.
+	s_rollsBack = rollsBack;
 	// One set: Present without ResizeBuffers would hold a back buffer that
 	// nothing lets go of before the game resizes it.
 	mod::HookTransaction hooks;

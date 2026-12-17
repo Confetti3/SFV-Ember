@@ -77,8 +77,10 @@ struct OverlayUi {
 
 // Hooks the swap chain's Present and ResizeBuffers as one set
 // (mod::CommitHookSet); false (logged) when they are not in, and then neither
-// is.
-bool InstallOverlay();
+// is. `rollsBack` is the mode's answer (mod::RollsBack): only then may Present
+// skip a below-59 Hz display's vertical blank (PresentSync.hxx), and the
+// caller decides because this layer does not see the mod's config.
+bool InstallOverlay(bool rollsBack);
 
 // The interface to show; until one is set the overlay draws nothing and the
 // game keeps every input. Any thread, before or after the swap chain appears.

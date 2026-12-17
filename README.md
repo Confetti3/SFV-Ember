@@ -96,6 +96,7 @@ timeline that shows where you are.
 
 Known limits: Ember's menus and its battles follow the pad in the game's first
 slot, or the keyboard when no pad is there; the frame meter is in Training only; non-English translations are drafts.
+A display below 60 Hz plays at the right speed but may tear; set it to 60 Hz or more for the smoothest picture.
 
 ## Build
 

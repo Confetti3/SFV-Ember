@@ -332,7 +332,7 @@ extern "C" int SfveStart(int beforeGameCode)
 	// stay the game's.
 	sfve::overlay::SetBorderless(Config().borderless);
 	RegisterStatus("screen", [] { return sfve::overlay::BorderlessStatusJson(); });
-	if (scene && sfve::overlay::InstallOverlay()) SetPadFilter(&sfve::overlay::FilterGamePad);
+	if (scene && sfve::overlay::InstallOverlay(RollsBack(Config().mode))) SetPadFilter(&sfve::overlay::FilterGamePad);
 	RegisterCommand("content", [](const std::string&) {
 		RunOnGameThread([] {
 			ContentLists lists = ReadContentLists();

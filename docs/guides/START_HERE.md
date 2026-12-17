@@ -60,6 +60,7 @@ controller settings stops that.
 - This is a beta: you and your opponent need the same SFV Ember release.
 - Ember's frame meter is in Training only.
 - Translations other than English are drafts.
+- A display set below 60 Hz plays at the right speed but may tear; set it to 60 Hz or more for the smoothest picture.
 
 ## Files
 

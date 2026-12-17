@@ -213,6 +213,7 @@ add_library(sfve_ember STATIC
     src/overlay/BorderlessWindow.cxx
     src/overlay/FrameGrab.cxx
     src/overlay/Overlay.cxx
+    src/overlay/PresentSync.cxx
     src/overlay/TextureUploaderD3D11.cxx
     src/overlay/WatchedFrame.cxx)
 # SFV Ember's source revision, which a desync's report names
@@ -394,6 +395,7 @@ add_executable(sfve_ember_tests
     tests/SfvVerificationTests.cxx
     tests/DesyncReportTests.cxx
     tests/PaceTests.cxx
+    tests/PresentSyncTests.cxx
     tests/RegionTableTests.cxx
     tests/ReportsDefaultTests.cxx
     src/launcher/ReportsDefault.cxx
