@@ -262,6 +262,14 @@ void CountFights(const ReplayFrames& frames, uint32_t* fightFrames, uint32_t* st
 	*stretches = runs;
 }
 
+bool WorthKeeping(const Header& header)
+{
+	for (const Game& game : header.games) {
+		if (game.decided || game.wins[0] > 0 || game.wins[1] > 0) return true;
+	}
+	return false;
+}
+
 std::vector<uint8_t> Encode(const Replay& replay)
 {
 	std::vector<uint8_t> out(kMagic, kMagic + kMagicBytes);

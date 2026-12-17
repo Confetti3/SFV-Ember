@@ -33,7 +33,7 @@ public:
 	// A game of the match ended at `endFrame`, with the match's result.
 	void NoteGame(int endFrame);
 	// The battle closes: the replay is saved, unless its frames came out of
-	// order or there are none.
+	// order, there are none, or no round was won in it.
 	void Finish();
 
 private:

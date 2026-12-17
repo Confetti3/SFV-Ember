@@ -57,6 +57,10 @@ void MatchRecording::Finish()
 		Log("netplay: the battle played no frame; no replay of it");
 		return;
 	}
+	if (!replay::WorthKeeping(r.header)) {
+		Log("netplay: no round was won; the battle's replay is not saved");
+		return;
+	}
 	adapter::SaveReplay(std::move(r));
 }
 

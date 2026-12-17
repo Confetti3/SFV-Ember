@@ -77,9 +77,9 @@ HUD.
 
 ![A replay paused with the playback strip: play, step, speed, step back, jump 5 seconds, restart, A-B loop and the timeline](docs/images/replay-controls.png)
 
-Every room match is saved as it ends. Watch it again with pause, frame step,
-step back, slow motion, 5-second jumps, restart and an A-B loop, with a
-timeline that shows where you are.
+A room match is saved as it ends, unless no round was won in it. Watch it
+again with pause, frame step, step back, slow motion, 5-second jumps, restart
+and an A-B loop, with a timeline that shows where you are.
 
 ### And more
 
@@ -120,11 +120,13 @@ which `scripts/package.ps1` packages. Design notes are in
 
 Some fixes in SFV Ember were found by reading the published source and notes of
 [Polarity](https://github.com/polarityproject/polarity-client), the other SFV rollback mod, by
-polarityproject. They pointed us at the game's login check, which runs with no guard
+polarityproject (MIT). They pointed us at the game's login check, which runs with no guard
 against an online service that is not there; the XInput proxy being re-entered by hooking tools;
 game state a save left out (a fighter's effect switches, the round-end state); each fighter's own
-balance version; and listing the mod paks. We re-checked each one in our own copy of the game and
-wrote our own fix. Thank you.
+balance version; listing the mod paks; and matches with no round won being saved as replays. We
+re-checked each one in our own copy of the game. Code adapted from Polarity names its Polarity
+commit in our commit history and is covered by Polarity's notice in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thank you.
 
 ## Licence
 

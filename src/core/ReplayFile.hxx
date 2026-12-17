@@ -133,6 +133,11 @@ struct Replay {
 // The frames that read inputs and the stretches of them (Header's counts).
 void CountFights(const ReplayFrames& frames, uint32_t* fightFrames, uint32_t* stretches);
 
+// Whether a battle's recording is a replay to keep: one of its games was
+// decided, or a round was won in one. A battle left before any round was won
+// (a disconnect or leave at 0-0) is not.
+bool WorthKeeping(const Header& header);
+
 std::vector<uint8_t> Encode(const Replay& replay);
 bool Decode(const uint8_t* data, size_t size, Replay* out, std::string* error);
 // The header alone, from a whole file whose hash matches (the list reads it).

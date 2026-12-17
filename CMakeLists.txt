@@ -144,6 +144,7 @@ add_executable(sfve_tests
     tests/IntroSkipTests.cxx
     tests/WatcherTests.cxx
     tests/ReplayTests.cxx
+    tests/ReplayKeepTests.cxx
     tests/ByteReaderTests.cxx
     tests/PlaybackSeekTests.cxx
     tests/PlaybackTakeoverTests.cxx
