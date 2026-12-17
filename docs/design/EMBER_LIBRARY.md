@@ -2708,6 +2708,8 @@ Established: the three regions and their sizes, the matching counters, the code 
 
 ## 54. The ownership gate off by default (2026-11-10)
 
+*Superseded by section 69 (2026-12-17): the gate is on by default again.*
+
 Players with the Champion Edition saw only vanilla fighters, costumes and stages. The game decides what an account owns only from the account cache in its save (`UKWEntitlementsData`), which Capcom's entitlement server fills (rva `0x10C1660`, `POST /user/steam/entitlement`, sends only the Authorization header: the server works out what the Steam account owns). The exe never asks Steam about content: its only `SteamApps()` uses are `BIsSubscribedApp(310950)` for the base game, `GetCurrentGameLanguage`, a null check in the login flow and `BIsDlcInstalled(475230)` for a menu's new-content mark. Every pak ships in the base depot (310951), and the game's tables do not tie a Steam DLC to content, so nothing on the PC tells a never-authenticated owner from a non-owner.
 
 That server no longer answers, so Ember's gate, which follows the game's answer, left owners with vanilla content. The maintainer's call: the gate is off by default (`mod::kOwnershipGateByDefault`), in player builds too, until the server answers again; every copy offers what it has installed, as `-sfve_ownership=0` always did in development (section 41's gate-off catalog). `-sfve_ownership=1` still turns it on in a development build, and its tests keep running. To turn it back on: set `kOwnershipGateByDefault` to true (the tests follow it). *Since section 57* the game itself grants every player everything, permanently, and the gate judges by the account's own cache, which Ember keeps apart from that grant; AGENTS.md's rule says so, and turning the gate on changes nothing in it.
@@ -2757,6 +2759,8 @@ The 15808 bytes at 8700 (the laptop's dump equals her state) are mostly 120-byte
 
 
 ## 57. SFV grants every player everything (2026-11-10)
+
+*Superseded by section 69 (2026-12-17): the game-side grant is removed.*
 
 **What the maintainer asked.** Players who bought DLC, through Steam or through Capcom's own store (Fight Money, Zenny), saw only vanilla fighters, costumes and stages: the game learns what an account owns only from Capcom's entitlement server (section 54), which no longer answers. The first plan was to ask Steam which DLC the account owns and give out the matching entitlements; the client holds no Steam-to-entitlement mapping (below), and Capcom-store purchases cannot be checked offline at all. The maintainer's decision: SFV itself grants every player everything this copy has installed, in every one of its modes (menus, Training, Story, Arcade, versus) as well as in Ember's rooms, permanently, also so that no free-trial or expiry path can take a fighter away. Ownership, when it applies again, is Ember's gate alone (`kOwnershipGateByDefault`, off while the server is down), and the gate judges by the account's own cache, not by the game's grant.
 
@@ -3111,3 +3115,47 @@ own in the library (`quick_chat_pad_test`).
 A game run would still have to show the feed's place against SFV's HUD (the library places it under SF4's life bar,
 at 26.5 % of the height), typing in the box with the fighter standing still on both copies, and a quick line from the
 pad reaching the room.
+
+## 69. Ownership again (2026-12-17)
+
+**The decision.** Capcom's SFV servers and store came back on 2026-12-14. Since 2026-11-10 (sections 54 and 57)
+Ember unlocked everything for every player in the game itself and left its own ownership gate off. From now on real
+ownership applies everywhere: in Ember's rooms and in the game's own modes (Story, Arcade, Training, menus), judged by
+the account's entitlement cache that the game keeps in its save. Ember still keeps the game offline from Capcom (the
+network guard is unchanged) and never writes the cache: a player who buys DLC refreshes it by starting SFV once from
+Steam without SFV Ember, online, so the game asks Capcom's server and saves what the account owns. The opponent's look
+still plays as picked on any copy that has it installed (sections 23, 38 and 41).
+
+**What changed.**
+- `mod::kOwnershipGateByDefault` is true: a player build runs with Ember's ownership gate on again.
+  `-sfve_ownership=0` still turns the gate off in a development build.
+- The game-side unlock is gone. The `EntitlementGrant` module (`src/mod/EntitlementGrant.cxx/.hxx`), its hook
+  (`InstallEntitlementGrant` on `kSpecGrantPass`), the account-answer capture (`AccountGrants`, `AccountGrantsNow`,
+  `ReadAndGrantCodeCache`, `ClearCodeCacheMarks`, `GrantPass`, `s_grantAll`) and its test
+  (`tests/EntitlementGrantTests.cxx`) are deleted, with their CMake entries. `ModConfig::grantAll` and
+  `-sfve_grant_all` are gone.
+- The code cache offsets are gone: `sfv::codecache` (`SfvMenuLayouts.hxx`), the seven code sites `kSpecGrantPass`,
+  `kSpecGrantWrite`, `kSpecCodesBucketCount`, `kSpecCodesBuckets`, `kSpecCodesPairs`, `kSpecCodesNext`,
+  `kSpecCodesEntry`, and the spec constants only the capture read (`kFighterVisible`, `kCodeKey`, `kSecondCodeKey`).
+  BuildCheck verifies seven fewer sites, and the spec's code cache is the game's alone again.
+- `GameContent` reads one answer, the game's own spec flags: `entitled` (the fighter's, costume's and colour's
+  RefAvailableCode flag, the stage's selectable flag) is what the game's refresh set from the account's cache. The
+  second-answer fields `granted` (all four kinds) and `FighterContent::visible`, the captured-answer reader
+  `AccountGrantsCode`, `GameGrants`, `LimitToAccount`, and the separate `GrantCounts`/`CountGrants` are gone. `owned`
+  remains what this copy's player may pick: the game's own lists (`sfv::kOwnedFighters`, `kOwnedCostumes`,
+  `kOwnedColours`), then `ApplyContentOwnership`'s `kContentOwnership` switch for looks and stages as section 41
+  describes. Because the game's lists are the account's answer again, they need no re-limiting.
+- `ContentRules.cxx` loses `LimitToAccount`; `CountContent`, the main-menu lines (`EmberHost`) and the pipe's
+  `content` marks report the one answer. The main-menu counts stay: the costumes, colours, fighters and stages the
+  account's cache holds and what it lacks, and the not-owned line.
+
+**Room build and match line.** Neither the gate nor the removed grant ever entered `ContentFingerprint`/
+`MatchBuildId` or `LayoutRulesId`: the pick space is codes and numbers only, and the layout text has no ownership
+input. Two copies with different accounts or different gate settings still share the room build; the match line
+(0.11) is unchanged. The gate decides only which of their own picks each player may ready, as section 41 says.
+
+*Tests.* `BuildKindTests` checks that `kOwnershipGateByDefault` and a player build's `ownershipGate` are on and
+that the grant option is gone. `SfvPickRulesTests` keeps the cache-lacking costume and stage cases and adds that
+the account's one fact is what `owned` follows. `CatalogGateOffTests` still fills a catalog with the development
+gate off. `SfvCatalogTests`, `CatalogFixture` and the other tests lose the removed `granted`/`visible` fields.
+`EntitlementGrantTests` is deleted with its module. Not built yet (the maintainer batches builds).

@@ -44,13 +44,13 @@ the game's own window.
 
 ![Online play: create, join or browse rooms, friends, Ember ID, rankings, relay and network status](docs/images/online-play.png)
 
-### Every fighter, costume and stage
+### Fighters, costumes and stages
 
 ![Fighter select: Cammy's costume, colour, V-Skill, V-Trigger and stage, with her picture and the swatches for each colour](docs/images/fighter-select.png)
 
-- Every player has every fighter, costume, colour and stage the game has
-  installed, in SFV's own modes as well as in rooms: Capcom's servers, which
-  told the game what each account owns, no longer answer. Stages one player
+- DLC follows what your Capcom account owns, in SFV's own modes as well as in
+  Ember's rooms. After buying DLC, start Street Fighter V once from Steam
+  without SFV Ember (online) so the game saves what you own. Stages one player
   lacks on disk are left out of the stage choice; Random stage picks from
   stages both have.
 - Fighter select laid out like SFV's own, with pictures of every costume,

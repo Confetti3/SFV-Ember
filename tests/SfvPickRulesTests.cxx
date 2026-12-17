@@ -496,6 +496,22 @@ TEST_CASE("each colour carries its own facts, and the log's counts are taken fro
 	CHECK(counts.stagesNotOwned == 2);    // S02 and S26
 }
 
+TEST_CASE("the account's answer is one fact: the game's own flags decide what is entitled and owned")
+{
+	const mod::ContentLists lists = TestContent();
+	for (const mod::FighterContent& fighter : lists.fighters) {
+		CHECK(fighter.owned == fighter.entitled);
+		for (const mod::CostumeContent& costume : fighter.costumes) {
+			CHECK(costume.owned == costume.entitled);
+			for (const mod::ColourContent& colour : costume.colours) CHECK(colour.owned == colour.entitled);
+		}
+	}
+	for (const mod::StageContent& stage : lists.stages) CHECK(stage.owned == stage.entitled);
+	CHECK_FALSE(lists.fighters[2].owned); // KEN
+	CHECK_FALSE(lists.fighters[1].costumes[2].owned); // CNL's costume 3
+	CHECK_FALSE(lists.stages[kNotEntitledStage].owned); // S02
+}
+
 TEST_CASE("a costume is theirs to ready only in a colour of theirs, for the fitting and the pick screen alike")
 {
 	FillTestCatalog();

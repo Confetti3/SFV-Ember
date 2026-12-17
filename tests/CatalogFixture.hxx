@@ -24,8 +24,8 @@
 namespace sfve::catalog_fixture {
 
 // A costume the game lets this copy's player pick, in every colour but
-// `notOwned`, unless `owned` says otherwise. The account's entitlement cache
-// grants what the game's answer gives (that answer is made from the cache).
+// `notOwned`, unless `owned` says otherwise. `owned` is the game's answer
+// and `entitled` the account's flag the answer is made from.
 inline mod::CostumeContent Costume(int id, std::vector<int> colours, const char* name = "", bool installed = true,
 	bool owned = true, std::vector<int> notOwned = {})
 {
@@ -63,7 +63,6 @@ inline mod::FighterContent Fighter(const char* code, std::vector<mod::CostumeCon
 {
 	mod::FighterContent fighter{code, std::move(costumes), name, installed, owned};
 	fighter.entitled = owned;
-	fighter.visible = owned;
 	return fighter;
 }
 

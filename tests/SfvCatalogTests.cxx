@@ -343,7 +343,7 @@ TEST_CASE("the build a room checks carries a fingerprint of the game's content l
 	translated.stages[3].installed = true;
 	translated.stages[1].installed = false;
 	translated.stages[2].owned = false;
-	// Nor which stages the account's cache grants (section 41).
+	// Nor what the account owns (section 41).
 	translated.stages[0].entitled = false;
 	translated.stages[3].entitled = true;
 	translated.stages[3].owned = true;
@@ -356,8 +356,8 @@ TEST_CASE("the build a room checks carries a fingerprint of the game's content l
 	translated.fighters[2].owned = true;
 	translated.fighters[1].costumes[1].owned = true;
 	for (mod::ColourContent& entry : translated.fighters[0].costumes[2].colours) entry.owned = entry.id == 0;
-	// Nor what the account's entitlement cache grants, nor the rule that
-	// turns it into ownership (EMBER_LIBRARY.md section 41).
+	// Nor what the account's entitlements and the ownership rule make of
+	// them (EMBER_LIBRARY.md section 41).
 	translated.fighters[1].costumes[2].entitled = true;
 	translated.fighters[1].costumes[2].colours[0].entitled = true;
 	for (mod::ColourContent& entry : translated.fighters[0].costumes[2].colours) entry.entitled = false;

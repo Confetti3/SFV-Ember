@@ -450,12 +450,12 @@ loopback-only rule stays true in the finished design.
    what they own), and a room's launch never runs the game's own check,
    which would judge both players by one copy (EMBER_LIBRARY.md section 23).
    `-sfve_ownership=0` turns Ember's gate off for development;
-   `-sfve_unowned=...` marks content unowned on one copy for tests. What
-   the offline game reports (section 23's evidence): on this install every
-   fighter, costume and colour is pickable, because offline SFV judges only
-   its own battle setup data and the installed packages, never the
-   account's purchases. Whether Ember should judge the account's purchases
-   some other way is open (section 23, Left).
+   `-sfve_unowned=...` marks content unowned on one copy for tests. Since
+   2026-12-17 (EMBER_LIBRARY.md section 69) the gate is on by default:
+   offline SFV judges by the account's entitlement cache in its save, and
+   the game's own modes use the same answer. Capcom's servers and store are
+   back (2026-12-14); after buying DLC a player starts SFV once from Steam
+   without Ember, online, so the game saves what the account owns.
 4. The optional privacy-policy consent in SFV's first-run prompts was
    declined; the Options screen only offers to revoke it. Nothing needs it
    offline.

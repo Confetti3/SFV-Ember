@@ -12,10 +12,12 @@
   the library, never by copying it here. `vcpkg-overlays/ports/ggpo` is Ember's
   GGPO port plus `ignored-inputs.patch`, `confirmed-input-frame.patch` and
   `pose-hold.patch` (docs/design/beta9/pose-hold.md).
-- SFV grants every player everything in the game itself (every fighter,
-  costume, colour and stage installed, in all of SFV's modes; `EntitlementGrant`,
-  EMBER_LIBRARY.md section 57; the maintainer, 2026-11-10). Ownership, when it
-  applies, is Ember's gate alone (`kOwnershipGateByDefault`, off while Capcom's
-  entitlement server is down, section 54), judged by the account's own
-  entitlement cache, never by the game's grant. When the server answers again,
-  turn the gate on; the grant stays. `-sfve_grant_all=0` is a development flag.
+- SFV ownership is real again, in Ember's rooms and in the game's own modes
+  (Story, Arcade, Training, menus), judged by the account's entitlement cache
+  in the save (EMBER_LIBRARY.md section 69; the maintainer, 2026-12-17).
+  Ember's ownership gate is on by default (`kOwnershipGateByDefault`);
+  `-sfve_ownership=0` is a development flag. Ember still keeps the game
+  offline from Capcom and never writes the cache: after buying DLC a player
+  starts Street Fighter V once from Steam without SFV Ember, online, so the
+  game saves what the account owns. The opponent's look still plays as
+  picked on any copy that has it installed.
