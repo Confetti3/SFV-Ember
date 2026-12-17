@@ -423,6 +423,7 @@ add_executable(sfve_ember_tests
     tests/RuntimeModulesTests.cxx
     tests/LogRotationTests.cxx
     tests/BackgroundPlayTests.cxx
+    tests/SoundHoldTests.cxx
     tests/GameMemoryTests.cxx
     tests/XInputReentryTests.cxx
     tests/GameInputTests.cxx
@@ -477,6 +478,7 @@ add_library(sfv_ember SHARED
     src/mod/NetGuard.cxx
     src/mod/OfflineDialogs.cxx
     src/mod/BuildCheck.cxx
+    src/mod/SoundHold.cxx
     src/mod/ProjectileRelease.cxx
     src/mod/FramePacer.cxx
     src/mod/BattleDriver.cxx
@@ -488,7 +490,7 @@ add_library(sfv_ember SHARED
 if(SFVE_DEV_BUILD)
     target_sources(sfv_ember PRIVATE src/mod/MultiInstance.cxx src/mod/SyncTestMode.cxx src/mod/LagSim.cxx src/mod/WriteWatch.cxx)
 endif()
-target_link_libraries(sfv_ember PRIVATE sfve_ember dbghelp ember_sdl_pads_x64 SDL3::SDL3-static)
+target_link_libraries(sfv_ember PRIVATE sfve_ember dbghelp ember_sdl_pads_x64 SDL3::SDL3-static ole32)
 # Only dllmain.cxx names the version: a define on the whole target would change
 # every compile command in it, so a version bump would recompile the mod and
 # miss the compiler cache.

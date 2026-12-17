@@ -42,6 +42,7 @@
 #include "mod/RngAudit.hxx"
 #include "mod/RuntimeModules.hxx"
 #include "mod/SocketReads.hxx"
+#include "mod/SoundHold.hxx"
 #include "mod/TinyFighters.hxx"
 #include "mod/MultiInstance.hxx"
 #include "mod/NetGuard.hxx"
@@ -245,6 +246,9 @@ extern "C" int SfveStart(int beforeGameCode)
 	// game's dump writer, inert or not.
 	InstallCrashRecord({LogFolder(), Config().dumpChannel, true});
 	RegisterCrashCommand();
+	// The default sound output is logged at start and on every change; the
+	// hold waits until BuildCheck verifies the build below.
+	StartSoundHold();
 	StartGuardedLagSim(Config().lagMs);
 	RegisterStatus("guardRefusals", [] { return std::to_string(NetGuardRefusals()); });
 	// Where the log went, and what failed on the way (Log.hxx's OpenLog).
@@ -298,6 +302,9 @@ extern "C" int SfveStart(int beforeGameCode)
 		Log("inert by request: only the network guard and the pads are active");
 		return 1;
 	}
+	// The verified build's sound lock and unlock sites let the listener hold the
+	// game's sound updates while the output changes.
+	EnableSoundHold();
 	const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
 	// Every pak the engine will mount, and whether each is Steam's own
 	// (PakList): logged now, and named in every report.

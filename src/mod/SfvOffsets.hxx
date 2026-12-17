@@ -585,6 +585,20 @@ constexpr CodeSite kSetPlayerParam{"SetPlayerParam", 0x309330,
 constexpr CodeSite kRandomDraw{"RandomDraw", 0x32B2B0,
 	{0x69, 0x41, 0x08, 0x0D, 0x66, 0x19, 0x00, 0x05, 0x5F, 0xF3, 0x6E, 0x3C, 0x89, 0x41, 0x08, 0xC1}};
 
+// The sound middleware's (CRI) lock and unlock: 0x914F8 takes the lock and
+// 0x91514 lets it go. The sound-device hold takes the lock around the 250 ms
+// while Windows moves the output (SoundHold).
+//
+// The signatures are the bytes at those rvas in our exe (Steam build
+// 13173604, PE timestamp 0x648AD3A4), checked against
+// D:\sfv-re\StreetFighterV.exe on 2026-12-17. The lock's are Polarity's
+// kSoundLock bytes. The unlock's instruction is 13 bytes (Polarity's
+// kUnlockBytes); the three bytes after it, the start of its following jmp,
+// fill this 16-byte CodeSite.
+constexpr CodeSite kSoundLock{"SoundLock", 0x914F8,
+	{0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x0D, 0xB5, 0x07, 0xD5, 0x03, 0xE8, 0xBC, 0xC7, 0x08, 0x00}};
+constexpr CodeSite kSoundUnlock{"SoundUnlock", 0x91514,
+	{0x48, 0x8B, 0x0D, 0x9D, 0x07, 0xD5, 0x03, 0xFF, 0x0D, 0x93, 0x07, 0xD5, 0x03, 0xE9, 0xF6, 0xC7}};
 constexpr CodeSite kSites[] = {kBattleFrameUpdate, kBattleFrameCtor, kInputRecord, kPadsAny, kRollbackUnitPre, kGetManager, kFlowMessage,
 	kFindUnit, kFindPart, kProjectileReleasable, kAddBattleTask, kGameInstance, kGetBattleData, kGameAlloc, kShowErrorDialog, kShowNamedDialog, kChangeSceneState, kSceneManagerTick, kTitleLeaveStep,
 	kJumpMessageClass, kJumpStateClass, kNewObject, kJumpCopyPlayers, kGetBattleFlow, kEnsureLoader, kGameData,
@@ -605,6 +619,8 @@ constexpr CodeSite kSites[] = {kBattleFrameUpdate, kBattleFrameCtor, kInputRecor
 	kCharaVisualUpdate, kSetWorldScale3D, kActorSetMeshTransform, kSocketWorldPosition,
 	// The random generators' draw, for the development audit (RngAudit).
 	kRandomDraw,
+	// The sound middleware's lock and unlock, for the sound-device hold (SoundHold).
+	kSoundLock, kSoundUnlock,
 	// The fighters' boxes and the camera, for the hitbox viewer (SfvBoxOffsets.hxx).
 	kPlaceAttackBoxes, kPlaceBodyBoxes, kListAttackBox, kListBodyBox, kBoxRect, kAimCamera};
 
