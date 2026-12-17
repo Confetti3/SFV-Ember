@@ -57,7 +57,7 @@ void MatchRecording::NoteInProgress(const MatchResult& result)
 	inProgress_ = GameOf(result);
 }
 
-void MatchRecording::Finish(int endFrame)
+void MatchRecording::Finish()
 {
 	if (!recorder_.Active()) return;
 	recorder_.Stop();
@@ -73,9 +73,7 @@ void MatchRecording::Finish(int endFrame)
 		Log("netplay: the battle played no frame; no replay of it");
 		return;
 	}
-	std::optional<replay::Game> inProgress = inProgress_;
-	if (inProgress) inProgress->endFrame = endFrame;
-	if (!replay::CloseRecording(r.header, inProgress)) {
+	if (!replay::WorthKeeping(r.header, inProgress_)) {
 		Log("netplay: no round was won; the battle's replay is not saved");
 		return;
 	}

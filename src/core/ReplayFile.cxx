@@ -243,15 +243,6 @@ bool ReadHeaderBlock(ByteReader& r, Header* out, std::string* error)
 	return ReadHeader(text, headerBytes, out, error);
 }
 
-// Two games with the same outcome: the fields a game's end notes. The frame
-// it was noted on differs between the same game noted at its end and read
-// again as the battle closes.
-bool SameResult(const Game& a, const Game& b)
-{
-	return a.decided == b.decided && a.winner == b.winner && a.wins[0] == b.wins[0] && a.wins[1] == b.wins[1] &&
-		a.rounds == b.rounds && a.bestOf == b.bestOf;
-}
-
 } // namespace
 
 void CountFights(const ReplayFrames& frames, uint32_t* fightFrames, uint32_t* stretches)
@@ -271,19 +262,23 @@ void CountFights(const ReplayFrames& frames, uint32_t* fightFrames, uint32_t* st
 	*stretches = runs;
 }
 
-bool WorthKeeping(const Header& header)
+namespace {
+
+bool Played(const Game& game)
 {
-	for (const Game& game : header.games) {
-		if (game.decided || game.wins[0] > 0 || game.wins[1] > 0) return true;
-	}
-	return false;
+	return game.decided || game.wins[0] > 0 || game.wins[1] > 0;
 }
 
-bool CloseRecording(Header& header, const std::optional<Game>& inProgress)
+} // namespace
+
+bool WorthKeeping(const Header& header, const std::optional<Game>& inProgress)
 {
 	if (!inProgress) return true;
-	if (header.games.empty() || !SameResult(header.games.back(), *inProgress)) header.games.push_back(*inProgress);
-	return WorthKeeping(header);
+	if (Played(*inProgress)) return true;
+	for (const Game& game : header.games) {
+		if (Played(game)) return true;
+	}
+	return false;
 }
 
 std::vector<uint8_t> Encode(const Replay& replay)

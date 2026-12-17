@@ -36,13 +36,12 @@ public:
 	// A game of the match ended at `endFrame`, with the match's result.
 	void NoteGame(int endFrame);
 	// The game in progress, as the battle's match data reads now (the game
-	// thread, while the battle is alive). Finish adds the last one read when
-	// its end was not noted.
+	// thread, while the battle is alive): Finish judges the battle with the
+	// last one read.
 	void NoteInProgress(const MatchResult& result);
-	// The battle closes at `endFrame` (its session's last frame): the replay
-	// is saved, unless its frames came out of order, there are none, or no
-	// round was won in any of its games.
-	void Finish(int endFrame);
+	// The battle closes: the replay is saved, unless its frames came out of
+	// order, there are none, or no round was won in it (replay::WorthKeeping).
+	void Finish();
 
 private:
 	replay::Recorder recorder_;

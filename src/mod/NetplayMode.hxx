@@ -109,9 +109,6 @@ private:
 	// One frame of a bound battle: the last steps' frames made final, a leave
 	// asked for, and the battle's phase.
 	void StepFrame(SfvAdapter& adapter);
-	// The frame of the battle's session, or of the one kept for its watchers
-	// after the battle; -1 with neither.
-	int SessionFrame() const;
 	// The battle's phase moved by `event` (netplay::Next); an event the phase
 	// never sees is logged and changes nothing.
 	void Enter(netplay::Event event);

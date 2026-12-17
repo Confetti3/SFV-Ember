@@ -87,7 +87,7 @@ struct Game {
 	int wins[2] = {0, 0}; // rounds won
 	int rounds = 0;       // rounds judged
 	int bestOf = 0;
-	int endFrame = -1;    // the session frame its end was taken on; a game in progress at the close, the session's last
+	int endFrame = -1;    // the session frame its end was taken on
 };
 
 struct Header {
@@ -134,18 +134,14 @@ struct Replay {
 // The frames that read inputs and the stretches of them (Header's counts).
 void CountFights(const ReplayFrames& frames, uint32_t* fightFrames, uint32_t* stretches);
 
-// Whether a battle's recording is a replay to keep: one of its games was
-// decided, or a round was won in one. A battle left before any round was won
-// (a disconnect or leave at 0-0) is not.
-bool WorthKeeping(const Header& header);
-
-// Ends a battle's header as the battle closes: `header.games` holds the games
-// noted at their end, and `inProgress` is the game still being played, as its
-// match data last read it (empty when the battle's state could not be read
-// then). It is added unless it is the game whose end was already noted. A
-// battle whose in-progress game could not be read is kept: a round may have
-// been won in it.
-bool CloseRecording(Header& header, const std::optional<Game>& inProgress);
+// Whether a battle's recording is a replay to keep, as the battle closes:
+// one of the games noted at their end (`header.games`) or the game still in
+// progress, as its match data last read it, was decided or had a round won.
+// A battle left before any round was won (a disconnect or leave at 0-0) is
+// not. `inProgress` is empty when the battle's match data could not be read:
+// such a battle is kept, since a round may have been won in it. The header
+// itself is left as the games' ends noted it.
+bool WorthKeeping(const Header& header, const std::optional<Game>& inProgress);
 
 std::vector<uint8_t> Encode(const Replay& replay);
 bool Decode(const uint8_t* data, size_t size, Replay* out, std::string* error);

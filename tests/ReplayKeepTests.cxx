@@ -1,5 +1,5 @@
 // A battle with no won round is not kept as a replay (core/ReplayFile.hxx's
-// WorthKeeping and CloseRecording, used by MatchRecording::Finish).
+// WorthKeeping, used by MatchRecording::Finish).
 
 #include <doctest/doctest.h>
 
@@ -7,167 +7,71 @@
 
 #include <optional>
 
-using sfve::replay::CloseRecording;
 using sfve::replay::Game;
 using sfve::replay::Header;
 using sfve::replay::WorthKeeping;
 
-TEST_CASE("a battle is worth keeping only when a game was decided or a round was won")
+namespace {
+
+Game Won(int p1, int p2)
 {
-	SUBCASE("no games")
-	{
-		CHECK_FALSE(WorthKeeping(Header{}));
-	}
-	SUBCASE("one undecided game at 0-0")
-	{
-		Header header;
-		header.games.push_back(Game{});
-		CHECK_FALSE(WorthKeeping(header));
-	}
-	SUBCASE("a game not yet decided, with a round won by P1")
-	{
-		Header header;
-		Game game;
-		game.wins[0] = 1;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
-	SUBCASE("a game not yet decided, with a round won by P2")
-	{
-		Header header;
-		Game game;
-		game.wins[1] = 1;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
-	SUBCASE("a decided game")
-	{
-		Header header;
-		Game game;
-		game.decided = true;
-		game.winner = 1;
-		game.wins[1] = 2;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
-	SUBCASE("a decided game whose round read failed")
-	{
-		Header header;
-		Game game;
-		game.decided = true;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
-	SUBCASE("a decided game after an undecided one")
-	{
-		Header header;
-		header.games.push_back(Game{});
-		Game game;
-		game.decided = true;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
-	SUBCASE("a game with a won round after an undecided 0-0 game")
-	{
-		Header header;
-		header.games.push_back(Game{});
-		Game game;
-		game.wins[0] = 1;
-		header.games.push_back(game);
-		CHECK(WorthKeeping(header));
-	}
+	Game game;
+	game.wins[0] = p1;
+	game.wins[1] = p2;
+	return game;
 }
 
-TEST_CASE("a battle is kept when its game in progress had won rounds")
+Game Decided(int winner)
 {
-	SUBCASE("0-0 abandoned is dropped")
+	Game game;
+	game.decided = true;
+	game.winner = winner;
+	return game;
+}
+
+} // namespace
+
+TEST_CASE("a battle is kept only when a game was decided or a round was won")
+{
+	const Game zeroZero{};
+	SUBCASE("left at 0-0 with no game noted: dropped")
 	{
-		Header header;
-		CHECK_FALSE(CloseRecording(header, Game{}));
-		REQUIRE(header.games.size() == 1);
-		CHECK_FALSE(header.games[0].decided);
-		CHECK(header.games[0].wins[0] == 0);
-		CHECK(header.games[0].wins[1] == 0);
+		CHECK_FALSE(WorthKeeping(Header{}, zeroZero));
 	}
-	SUBCASE("1-0 abandoned is kept")
+	SUBCASE("left at 1-0 or 0-1 in the game in progress: kept")
 	{
-		Game game;
-		game.wins[0] = 1;
-		game.endFrame = 1234;
-		Header header;
-		CHECK(CloseRecording(header, game));
-		REQUIRE(header.games.size() == 1);
-		CHECK(header.games[0].wins[0] == 1);
-		CHECK(header.games[0].wins[1] == 0);
-		CHECK(header.games[0].endFrame == 1234);
-		CHECK_FALSE(header.games[0].decided);
+		CHECK(WorthKeeping(Header{}, Won(1, 0)));
+		CHECK(WorthKeeping(Header{}, Won(0, 1)));
 	}
-	SUBCASE("1-1 abandoned is kept")
+	SUBCASE("left at 1-1 in the game in progress: kept")
 	{
-		Game game;
-		game.wins[1] = 1;
-		game.wins[0] = 1;
-		Header header;
-		CHECK(CloseRecording(header, game));
-		REQUIRE(header.games.size() == 1);
-		CHECK(header.games[0].wins[0] == 1);
-		CHECK(header.games[0].wins[1] == 1);
+		CHECK(WorthKeeping(Header{}, Won(1, 1)));
 	}
-	SUBCASE("a decided game then a 0-0 second game is kept")
+	SUBCASE("a decided game, then the next left at 0-0: kept")
 	{
-		Game decided;
-		decided.decided = true;
-		decided.winner = 0;
-		decided.wins[0] = 2;
-		decided.rounds = 2;
-		decided.bestOf = 3;
-		decided.endFrame = 500;
 		Header header;
-		header.games.push_back(decided);
-		Game second;
-		second.endFrame = 600;
-		CHECK(CloseRecording(header, second));
-		REQUIRE(header.games.size() == 2);
-		CHECK(header.games[0].decided);
-		CHECK_FALSE(header.games[1].decided);
-		CHECK(header.games[1].endFrame == 600);
+		header.games.push_back(Decided(0));
+		CHECK(WorthKeeping(header, zeroZero));
 	}
-	SUBCASE("an unreadable game in progress is kept")
+	SUBCASE("a decided game whose round read failed: kept")
 	{
 		Header header;
-		CHECK(CloseRecording(header, std::nullopt));
-		CHECK(header.games.empty());
+		header.games.push_back(Decided(1));
+		CHECK(WorthKeeping(header, zeroZero));
 	}
-	SUBCASE("the game whose end was already noted is not added again")
+	SUBCASE("a game decided as the battle closed, read only then: kept")
 	{
-		Game decided;
-		decided.decided = true;
-		decided.winner = 1;
-		decided.wins[0] = 1;
-		decided.wins[1] = 2;
-		decided.rounds = 3;
-		decided.bestOf = 3;
-		decided.endFrame = 900;
-		Header header;
-		header.games.push_back(decided);
-		Game readAgain = decided;
-		readAgain.endFrame = 950;
-		CHECK(CloseRecording(header, readAgain));
-		REQUIRE(header.games.size() == 1);
-		CHECK(header.games[0].endFrame == 900);
+		CHECK(WorthKeeping(Header{}, Decided(0)));
 	}
-	SUBCASE("a decided game read only as the battle closes is kept and added")
+	SUBCASE("match data that could not be read: kept")
 	{
-		Game decided;
-		decided.decided = true;
-		decided.winner = 0;
-		decided.wins[0] = 2;
-		decided.rounds = 2;
-		decided.bestOf = 3;
+		CHECK(WorthKeeping(Header{}, std::nullopt));
+	}
+	SUBCASE("the header is left as the games' ends noted it")
+	{
 		Header header;
-		CHECK(CloseRecording(header, decided));
-		REQUIRE(header.games.size() == 1);
-		CHECK(header.games[0].decided);
-		CHECK(header.games[0].wins[0] == 2);
+		header.games.push_back(Decided(0));
+		CHECK(WorthKeeping(header, Won(1, 1)));
+		CHECK(header.games.size() == 1);
 	}
 }
