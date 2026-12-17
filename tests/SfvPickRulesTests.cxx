@@ -481,35 +481,68 @@ TEST_CASE("each colour carries its own facts, and the log's counts are taken fro
 	// pick space marks unshipped, is in them (and its two colours below).
 	CHECK(counts.costumes == 11);
 	CHECK(counts.costumesInstalled == 10); // all but BSN's costume 1
-	CHECK(counts.costumesEntitled == 9);   // all but CNL's costumes 2 and 3
+	CHECK(counts.costumesEntitled == 10);  // all but CNL's costume 3
 	CHECK(counts.costumesNotOwned == 2);
 	CHECK(counts.colours == 30);
 	// RYU's costume 1 in every colour and costume 4's EX colours, and CNL's
 	// costume 3, which the account's cache lacks.
 	CHECK(counts.coloursNotOwned == 13);
-	// Those, and CNL's costume 2, whose colour the cache grants but whose
-	// costume it does not.
-	CHECK(counts.looksNotEntitled == 14);
+	// Those looks the account's cache lacks.
+	CHECK(counts.looksNotEntitled == 13);
 	CHECK(counts.stages == 4);
 	CHECK(counts.stagesInstalled == 3);
 	CHECK(counts.stagesNotEntitled == 1); // S02; S26 is not installed
 	CHECK(counts.stagesNotOwned == 2);    // S02 and S26
 }
 
-TEST_CASE("the account's answer is one fact: the game's own flags decide what is entitled and owned")
+TEST_CASE("ownership follows the game's own lists; the entitlement flag alone does not make content owned")
 {
-	const mod::ContentLists lists = TestContent();
-	for (const mod::FighterContent& fighter : lists.fighters) {
-		CHECK(fighter.owned == fighter.entitled);
-		for (const mod::CostumeContent& costume : fighter.costumes) {
-			CHECK(costume.owned == costume.entitled);
-			for (const mod::ColourContent& colour : costume.colours) CHECK(colour.owned == colour.entitled);
-		}
+	// A stage follows ApplyContentOwnership's rule: under Entitlements it
+	// needs the install and its `entitled` flag; under Installed only the
+	// install. The facts can differ, and neither rule makes a stage owned from
+	// the entitlement flag alone.
+	struct StageCase {
+		const char* what;
+		bool installed;
+		bool entitled;
+		mod::ContentOwnership policy;
+		bool owned;
+	};
+	const StageCase cases[] = {
+		{"entitled but not installed: not owned under Entitlements", false, true, mod::ContentOwnership::Entitlements, false},
+		{"installed but not entitled: not owned under Entitlements", true, false, mod::ContentOwnership::Entitlements, false},
+		{"installed but not entitled: owned under Installed", true, false, mod::ContentOwnership::Installed, true},
+	};
+	for (const StageCase& c : cases) {
+		mod::ContentLists lists;
+		mod::StageContent stage;
+		stage.code = "S01";
+		stage.installed = c.installed;
+		stage.entitled = c.entitled;
+		stage.owned = !c.owned;
+		lists.stages.push_back(stage);
+		mod::ApplyContentOwnership(lists, c.policy);
+		INFO(c.what);
+		CHECK(lists.stages[0].owned == c.owned);
+		CHECK(lists.ownership.stages == c.policy);
 	}
-	for (const mod::StageContent& stage : lists.stages) CHECK(stage.owned == stage.entitled);
-	CHECK_FALSE(lists.fighters[2].owned); // KEN
-	CHECK_FALSE(lists.fighters[1].costumes[2].owned); // CNL's costume 3
-	CHECK_FALSE(lists.stages[kNotEntitledStage].owned); // S02
+
+	// The fixture's CNL costume 2: the account's cache grants it (`entitled`
+	// true), but the game's list refuses it (`owned` false). The gate and the
+	// pick rules follow `owned`: NOT OWNED, not ready, not offered, fitted off.
+	FillTestCatalog();
+	const mod::ContentLists lists = TestContent();
+	const mod::CostumeContent& refused = lists.fighters[1].costumes[1];
+	REQUIRE(refused.id == 2);
+	REQUIRE(refused.entitled);
+	REQUIRE_FALSE(refused.owned);
+	CHECK(CostumeNotOwned(1, 2));
+	CHECK(ColourNotOwned(1, 2, 0));
+	CHECK_FALSE(ember::Catalog().availablePick(PickOf(1, 2, 0), false, ember::game::Game().state.FighterAvailability(1), nullptr));
+	CHECK(CostumeIds(1, true) == std::vector<int>{0});
+	Pick fitted = PickOf(1, 2, 0);
+	FitOwnPick(fitted);
+	CHECK(fitted.costume == 0);
 }
 
 TEST_CASE("a costume is theirs to ready only in a colour of theirs, for the fitting and the pick screen alike")

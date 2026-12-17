@@ -3154,8 +3154,12 @@ still plays as picked on any copy that has it installed (sections 23, 38 and 41)
 input. Two copies with different accounts or different gate settings still share the room build; the match line
 (0.11) is unchanged. The gate decides only which of their own picks each player may ready, as section 41 says.
 
-*Tests.* `BuildKindTests` checks that `kOwnershipGateByDefault` and a player build's `ownershipGate` are on and
-that the grant option is gone. `SfvPickRulesTests` keeps the cache-lacking costume and stage cases and adds that
-the account's one fact is what `owned` follows. `CatalogGateOffTests` still fills a catalog with the development
-gate off. `SfvCatalogTests`, `CatalogFixture` and the other tests lose the removed `granted`/`visible` fields.
-`EntitlementGrantTests` is deleted with its module. Not built yet (the maintainer batches builds).
+*Tests.* `BuildKindTests` checks that the default gate (`kOwnershipGateByDefault`) and a player build's
+`ownershipGate` are on, and that `-sfve_ownership=0` still turns the development build's gate off.
+`SfvPickRulesTests` keeps the cache-lacking costume and stage cases and adds table-driven `ApplyContentOwnership`
+cases where the facts differ: a stage entitled but not installed is not owned under Entitlements; a stage installed
+but not entitled is owned under Installed and not under Entitlements; and the fixture's CNL costume 2 (entitled,
+not owned by the game's list) is refused by the gate and the pick rules. `CatalogGateOffTests` still fills a
+catalog with the development gate off. `SfvCatalogTests`, `CatalogFixture` and the other tests lose the removed
+`granted`/`visible` fields. `EntitlementGrantTests` is deleted with its module. Not built yet (the maintainer
+batches builds).

@@ -90,7 +90,8 @@ inline mod::StageContent Stage(const char* code, const char* name = "", bool ins
 // costume's colours (EX colours from 100); names where the game gives one;
 // one fighter and one costume this copy has not installed; one fighter, one
 // costume and two colours the game does not let this copy's player pick
-// (KEN; CNL's costume 2; RYU's EX colours of costume 4); a costume the game
+// (KEN; CNL's costume 2, whose code the cache grants; RYU's EX colours of
+// costume 4); a costume the game
 // lets them pick in none of its colours (RYU's costume 1, as -sfve_unowned
 // marks of each of its colours make it), so no look of it is theirs; a
 // one-colour costume installed here that the account's entitlement cache
@@ -122,6 +123,10 @@ inline mod::ContentLists TestContent()
 				WithChoices(Fighter("CMY", {Costume(3, {5, 6})}, "", false), {"Skill One"}, {"Trigger One", "Trigger Two"}),
 				WithChoices(Fighter("BSN", {Costume(0, {0, 1}), Costume(1, {0, 1}, "", false)}, "M. Bison"), {"", ""}, {"", ""})},
 		{Stage("S01", "Stage One"), Stage("S02", "", true, false), Stage("S25", "Stage Twenty-five"), Stage("S26", "", false)}};
+	// CNL's costume 2: the account's cache grants its code (`entitled`), but
+	// the game's list leaves it out (`owned` false). The entitlement flag
+	// alone does not make it this copy's player's to pick.
+	lists.fighters[1].costumes[1].entitled = true;
 	// The game's ELEVEN, as the spec lists it: one costume (number 0) in one
 	// colour (2). Not a fighter of the pick space.
 	lists.eleven = Fighter("ELV", {Costume(0, {2})}, "ELEVEN");
