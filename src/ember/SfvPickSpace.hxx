@@ -59,8 +59,11 @@ namespace sfve::picks {
 // hashes that run otherwise. 0.11 (0.2.0): the room wire is the library's
 // Ember 1.7.1 one (the Max ping kind before the Tiny fighters, Skip winner
 // scenes and Banned stages ones; quick lines, typing and silencing), so no
-// 0.1.x copy may meet one of these.
-constexpr const char* kMatchBuild = "sfv-ember/13173604/0.11";
+// 0.1.x copy may meet one of these. 0.12 (0.3.0): the library's Ember 1.7.4
+// session and room host (the 1.7.2 recovery and direct-path changes; the
+// room wire itself is 1.7.1's), and fight chat's quick lines are gone, so
+// Back no longer holds directions back; no 0.2.0 copy may meet one of these.
+constexpr const char* kMatchBuild = "sfv-ember/13173604/0.12";
 
 // The stage choice that stands for Random (GameCatalog::randomStage): the
 // library's own selection::RandomStageId, never a stage on the wire. P1's
