@@ -123,7 +123,8 @@ Some fixes in SFV Ember were found by reading the published source and notes of
 polarityproject (MIT). They pointed us at the game's login check, which runs with no guard
 against an online service that is not there; the XInput proxy being re-entered by hooking tools;
 game state a save left out (a fighter's effect switches, the round-end state); each fighter's own
-balance version; listing the mod paks; and matches with no round won being saved as replays. We
+balance version; listing the mod paks; matches with no round won being saved as replays; and the
+game's sound crashing while Windows changes the audio output. We
 re-checked each one in our own copy of the game. Code adapted from Polarity names its Polarity
 commit in our commit history and is covered by Polarity's notice in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thank you.
